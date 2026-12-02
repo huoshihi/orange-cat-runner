@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="description" content="橘貓大逃亡：罐罐衝刺 — 3D 三線道跑酷遊戲！吃罐頭越吃越胖減速、阿嬤橘肉球保齡球撞飛路障、貓薄荷暴走瘦身，躲避洗澡哥追擊！" />
+  <meta name="theme-color" content="#f97316" />
+  <title>橘貓大逃亡：罐罐衝刺 | Chonk Dash 3D</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='34' r='26' fill='%23f59e0b'/%3E%3Cpolygon points='10,24 16,6 28,18' fill='%23f59e0b'/%3E%3Cpolygon points='54,24 48,6 36,18' fill='%23f59e0b'/%3E%3Cpolygon points='14,21 17,11 24,18' fill='%23fb7185'/%3E%3Cpolygon points='50,21 47,11 40,18' fill='%23fb7185'/%3E%3Ccircle cx='23' cy='32' r='4' fill='%231c1917'/%3E%3Ccircle cx='41' cy='32' r='4' fill='%231c1917'/%3E%3Cpolygon points='29,38 35,38 32,42' fill='%23fb7185'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <canvas id="game-canvas" aria-label="橘貓大逃亡 3D 遊戲畫面"></canvas>
+
+  <!-- Floating 3D-projected feedback popups -->
+  <div id="popup-layer" aria-hidden="true"></div>
+
+  <!-- Zone Change Banner -->
+  <div id="zone-banner" class="zone-banner hidden" aria-live="polite">
+    <span class="zone-banner-sub">進入新街區</span>
+    <strong id="zone-banner-name">暖陽商店街</strong>
+  </div>
+
+  <!-- ================= MENU OVERLAY ================= -->
+  <div id="menu-overlay" class="overlay menu-overlay">
+    <header class="menu-topbar">
+      <div class="stat-pill">
+        <span class="pill-icon">🏆</span>
+        <div>
+          <small>最高紀錄</small>
+          <strong id="menu-highscore">0</strong>
+        </div>
+      </div>
+      <div class="stat-pill">
+        <span class="pill-icon">🐟</span>
+        <div>
+          <small>小魚乾</small>
+          <strong id="menu-fishbones">0</strong>
+        </div>
+      </div>
+      <div class="stat-pill accent">
+        <span class="pill-icon">✨</span>
+        <div>
+          <small>分數倍率</small>
+          <strong id="menu-multiplier">×1</strong>
+        </div>
+      </div>
+      <div class="audio-controls">
+        <button id="btn-bgm" class="icon-btn" title="切換背景音樂" aria-label="切換背景音樂">🎵</button>
+        <button id="btn-mute" class="icon-btn" title="靜音開關" aria-label="靜音開關">🔊</button>
+      </div>
+    </header>
+
+    <div class="menu-title-block">
+      <span class="title-badge">3D 三線道跑酷・越吃越胖大挑戰</span>
+      <h1 class="game-title">橘貓大逃亡<span class="title-sub">罐罐衝刺 CHONK DASH</span></h1>
+      <p class="pet-hint">👆 點擊畫面上的橘貓可以摸摸牠！</p>
+    </div>
+
+    <footer class="menu-bottom">
+      <button id="btn-play" class="btn-primary-giant">
+        <span>▶ 開始衝刺！</span>
+        <small>鍵盤 WASD / 方向鍵 或 手指滑動</small>
+      </button>
+      <div class="menu-nav-row">
+        <button id="btn-open-shop" class="btn-secondary">🛍️ 橘貓雜貨店</button>
+        <button id="btn-open-missions" class="btn-secondary">🎯 任務倍率</button>
+        <button id="btn-open-guide" class="btn-secondary">📖 道具圖鑑</button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- ================= IN-GAME HUD ================= -->
+  <div id="hud-overlay" class="hud-overlay hidden">
+    <!-- Top Left: Chonk / Fatness Meter -->
+    <div class="hud-left">
+      <div id="fatness-card" class="fatness-card">
+        <div class="fatness-header">
+          <span class="fatness-title">🍊 橘貓體態</span>
+          <span id="hud-tier-badge" class="tier-badge">敏捷瘦橘</span>
+        </div>
+        <div class="fatness-bar-track">
+          <div id="hud-fat-fill" class="fatness-bar-fill" style="width: 12%;"></div>
+        </div>
+        <div class="fatness-footer">
+          <strong id="hud-weight">4.5 kg</strong>
+          <span id="hud-speed">28 km/h</span>
+        </div>
+        <div id="hud-fat-tip" class="fatness-tip hidden">🎳 翻滾 ↓ 可撞飛路障！</div>
+      </div>
+
+      <!-- Chaser Warning Bar -->
+      <div id="chaser-warning" class="chaser-warning hidden">
+        <span>🛁 洗澡哥逼近中！</span>
+        <div class="chaser-bar-track">
+          <div id="hud-chaser-fill" class="chaser-bar-fill" style="width: 40%;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Top Right: Score & Pause -->
+    <div class="hud-right">
+      <div class="score-panel">
+        <div class="score-row">
+          <span id="hud-mult" class="mult-chip">×1</span>
+          <strong id="hud-score" class="score-val">0</strong>
+        </div>
+        <div class="sub-stats">
+          <span>📏 <b id="hud-dist">0</b>m</span>
+          <span>🐟 <b id="hud-fish">0</b></span>
+          <span id="hud-combo" class="combo-chip hidden">Combo 0</span>
+        </div>
+      </div>
+      <button id="btn-pause" class="icon-btn pause-btn" title="暫停 (P / Esc)" aria-label="暫停遊戲">⏸</button>
+    </div>
+
+    <!-- Bottom Left: Powerup Timers & Reserve Box Shield -->
+    <div class="hud-bottom-left">
+      <div id="powerup-list" class="powerup-list"></div>
+      <button id="btn-reserve-shield" class="reserve-shield-btn" title="按 E 或雙擊空白鍵啟動紙箱護盾">
+        <span class="rs-icon">📦</span>
+        <span class="rs-text">備用紙箱 <b id="hud-box-charges">2</b></span>
+        <kbd>E</kbd>
+      </button>
+    </div>
+
+    <!-- Bottom Right: Touch quick controls hint (helpful on desktop/tablet) -->
+    <div class="hud-controls-hint">
+      <span>←→ 換道</span>
+      <span>↑ 跳躍</span>
+      <span>↓ 翻滾 / 速降</span>
+    </div>
+  </div>
+
+  <!-- ================= PAUSE MODAL ================= -->
+  <div id="pause-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="遊戲暫停">
+    <div class="modal-card compact">
+      <h2>⏸ 遊戲暫停</h2>
+      <p class="modal-sub">大橘喘口氣，整理一下鬍鬚...</p>
+      <div class="modal-btn-stack">
+        <button id="btn-resume" class="btn-primary">▶ 繼續奔跑</button>
+        <button id="btn-pause-restart" class="btn-secondary">🔄 重新開始</button>
+        <button id="btn-pause-menu" class="btn-ghost">🏠 返回主畫面</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= GAME OVER MODAL ================= -->
+  <div id="gameover-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="遊戲結束">
+    <div class="modal-card gameover-card">
+      <div id="go-new-record" class="new-record-ribbon hidden">🎉 刷新歷史最高分！</div>
+      <h2 id="go-reason-title">被洗澡哥追上啦！</h2>
+      <p id="go-reason-detail" class="modal-sub">罐頭吃太多跑不動了 🛁</p>
+
+      <div class="go-score-hero">
+        <small>本次總分</small>
+        <strong id="go-score">0</strong>
+      </div>
+
+      <div class="go-stats-grid">
+        <div class="go-stat">
+          <span>📏 奔跑距離</span>
+          <strong id="go-dist">0 m</strong>
+        </div>
+        <div class="go-stat">
+          <span>🐟 獲得小魚乾</span>
+          <strong id="go-fish">+0</strong>
+        </div>
+        <div class="go-stat">
+          <span>🥫 吃掉罐頭</span>
+          <strong id="go-cans">0 個</strong>
+        </div>
+        <div class="go-stat">
+          <span>⚖️ 最高體重</span>
+          <strong id="go-weight">4.5 kg</strong>
+        </div>
+      </div>
+
+      <div id="go-missions-cleared" class="go-missions-box hidden"></div>
+
+      <div class="modal-btn-row">
+        <button id="btn-go-restart" class="btn-primary">▶ 再跑一局 (Space)</button>
+        <button id="btn-go-shop" class="btn-secondary">🛍️ 逛商店</button>
+        <button id="btn-go-menu" class="btn-ghost">🏠 主選單</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= SHOP MODAL ================= -->
+  <div id="shop-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="橘貓雜貨店">
+    <div class="modal-card wide">
+      <div class="modal-header">
+        <div>
+          <h2>🛍️ 橘貓雜貨店</h2>
+          <p class="modal-sub">用收集到的小魚乾升級道具與解鎖 3D 橘貓造型！</p>
+        </div>
+        <div class="shop-balance">🐟 <strong id="shop-fishbones">0</strong></div>
+        <button class="modal-close" data-close="shop-modal" aria-label="關閉">✕</button>
+      </div>
+
+      <div class="tab-bar">
+        <button class="tab-btn active" data-tab="skins">🐱 3D 貓咪造型</button>
+        <button class="tab-btn" data-tab="upgrades">⚡ 道具與體質升級</button>
+      </div>
+
+      <div id="tab-skins" class="tab-pane active">
+        <div id="skins-grid" class="skins-grid"></div>
+      </div>
+
+      <div id="tab-upgrades" class="tab-pane">
+        <div class="reserve-supply-banner">
+          <div>
+            <strong>📦 備用紙箱護盾補給</strong>
+            <p>跑酷途中按 <kbd>E</kbd> 或雙擊 <kbd>Space</kbd> 隨時穿紙箱保命！目前擁有：<b id="shop-box-count">2</b> 個</p>
+          </div>
+          <button id="btn-buy-box" class="btn-buy">🐟 45 購買 +1</button>
+        </div>
+        <div id="upgrades-list" class="upgrades-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MISSIONS MODAL ================= -->
+  <div id="missions-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="任務目標">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2>🎯 橘貓任務目標</h2>
+          <p class="modal-sub">每完成 1 個任務，永久提升分數倍率 +1 並領取小魚乾獎勵！</p>
+        </div>
+        <button class="modal-close" data-close="missions-modal" aria-label="關閉">✕</button>
+      </div>
+      <div class="mission-mult-banner">
+        <span>目前永久分數倍率</span>
+        <strong id="missions-mult-val">×1</strong>
+      </div>
+      <div id="missions-list" class="missions-list"></div>
+      <div class="career-stats">
+        <span>總跑酷次數：<b id="career-runs">0</b></span>
+        <span>歷史最重：<b id="career-weight">3.5 kg</b></span>
+        <span>累積罐頭：<b id="career-cans">0</b></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= GUIDE / ENCYCLOPEDIA MODAL ================= -->
+  <div id="guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="道具圖鑑與玩法">
+    <div class="modal-card wide">
+      <div class="modal-header">
+        <div>
+          <h2>📖 玩法說明與道具圖鑑</h2>
+          <p class="modal-sub">掌握「吃罐頭衝高分」與「即時減肥甩開洗澡哥」的黃金平衡！</p>
+        </div>
+        <button class="modal-close" data-close="guide-modal" aria-label="關閉">✕</button>
+      </div>
+
+      <div class="guide-section">
+        <h3>🎮 操作方式</h3>
+        <div class="controls-grid">
+          <div class="ctrl-item"><kbd>←</kbd> <kbd>→</kbd> / <kbd>A</kbd> <kbd>D</kbd><span>左右切換三條跑道（手機左右滑）</span></div>
+          <div class="ctrl-item"><kbd>↑</kbd> / <kbd>W</kbd> / <kbd>Space</kbd><span>跳躍跨過路障與肥皂水（手機上滑）</span></div>
+          <div class="ctrl-item"><kbd>↓</kbd> / <kbd>S</kbd><span>翻滾鑽過高空招牌 / 空中速降 / 胖橘撞飛路障！（手機下滑）</span></div>
+          <div class="ctrl-item"><kbd>E</kbd> / 雙擊 <kbd>Space</kbd><span>主動開啟備用紙箱護盾抵擋一次撞擊</span></div>
+        </div>
+      </div>
+
+      <div class="guide-section">
+        <h3>⚖️ 橘貓變胖系統（核心特色！）</h3>
+        <p class="guide-note">
+          吃下 <b>🥫 罐頭</b> 或 <b>🍖 肉泥</b> 會獲得超高分，但橘貓會肉眼可見地變圓滾滾，跑速與跳躍高度也會降低，讓後方的 <b>🛁 洗澡哥</b> 漸漸追上！
+          不過當你達到 <b>「阿嬤養的橘 (70%+)」</b> 時，按 <b>↓ 翻滾</b> 會化身<b>肉球保齡球</b>直接撞飛路障與掃地機！記得適時撿取 <b>🌿 貓薄荷</b> 或 <b>🎀 逗貓棒</b> 燃脂瘦身！
+        </p>
+      </div>
+
+      <div class="guide-section">
+        <h3>🎁 路上道具一覽</h3>
+        <div id="guide-items-grid" class="guide-items-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
