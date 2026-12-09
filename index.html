@@ -12,6 +12,10 @@
 <body>
   <canvas id="game-canvas" aria-label="橘貓大逃亡 3D 遊戲畫面"></canvas>
 
+  <!-- Screen Flash & Speed Lines FX -->
+  <div id="screen-flash" class="screen-flash" aria-hidden="true"></div>
+  <div id="speed-lines" class="speed-lines" aria-hidden="true"></div>
+
   <!-- Floating 3D-projected feedback popups -->
   <div id="popup-layer" aria-hidden="true"></div>
 
@@ -46,6 +50,7 @@
         </div>
       </div>
       <div class="audio-controls">
+        <button id="btn-touchpad" class="icon-btn" title="切換螢幕觸控方向鍵" aria-label="切換螢幕觸控方向鍵">🎮</button>
         <button id="btn-bgm" class="icon-btn" title="切換背景音樂" aria-label="切換背景音樂">🎵</button>
         <button id="btn-mute" class="icon-btn" title="靜音開關" aria-label="靜音開關">🔊</button>
       </div>
@@ -54,7 +59,10 @@
     <div class="menu-title-block">
       <span class="title-badge">3D 三線道跑酷・越吃越胖大挑戰</span>
       <h1 class="game-title">橘貓大逃亡<span class="title-sub">罐罐衝刺 CHONK DASH</span></h1>
-      <p class="pet-hint">👆 點擊畫面上的橘貓可以摸摸牠！</p>
+      <div class="menu-preview-bar">
+        <span class="pet-hint">👆 點擊橘貓摸摸牠！</span>
+        <button id="btn-chonk-preview" class="preview-chonk-btn" type="button">🥫 預覽變胖模式</button>
+      </div>
     </div>
 
     <footer class="menu-bottom">
@@ -89,6 +97,17 @@
         <div id="hud-fat-tip" class="fatness-tip hidden">🎳 翻滾 ↓ 可撞飛路障！</div>
       </div>
 
+      <!-- Fever Energy Bar -->
+      <div id="fever-card" class="fever-card">
+        <div class="fever-header">
+          <span id="hud-fever-label">🔥 狂熱能量</span>
+          <strong id="hud-fever-pct">0%</strong>
+        </div>
+        <div class="fever-bar-track">
+          <div id="hud-fever-fill" class="fever-bar-fill" style="width: 0%;"></div>
+        </div>
+      </div>
+
       <!-- Chaser Warning Bar -->
       <div id="chaser-warning" class="chaser-warning hidden">
         <span>🛁 洗澡哥逼近中！</span>
@@ -114,21 +133,39 @@
       <button id="btn-pause" class="icon-btn pause-btn" title="暫停 (P / Esc)" aria-label="暫停遊戲">⏸</button>
     </div>
 
-    <!-- Bottom Left: Powerup Timers & Reserve Box Shield -->
+    <!-- Bottom Left: Powerup Timers & Reserve Consumables -->
     <div class="hud-bottom-left">
       <div id="powerup-list" class="powerup-list"></div>
-      <button id="btn-reserve-shield" class="reserve-shield-btn" title="按 E 或雙擊空白鍵啟動紙箱護盾">
-        <span class="rs-icon">📦</span>
-        <span class="rs-text">備用紙箱 <b id="hud-box-charges">2</b></span>
-        <kbd>E</kbd>
-      </button>
+      <div class="hud-action-btns">
+        <button id="btn-reserve-shield" class="reserve-shield-btn" title="按 E 或雙擊畫面/空白鍵啟動紙箱護盾">
+          <span class="rs-icon">📦</span>
+          <span class="rs-text">備用紙箱 <b id="hud-box-charges">2</b></span>
+          <kbd>E</kbd>
+        </button>
+        <button id="btn-headstart" class="headstart-btn hidden" title="開跑前 5 秒內按 Q 啟動開局噴射衝刺">
+          <span class="rs-icon">🚀</span>
+          <span class="rs-text">開局衝刺 <b id="hud-headstart-charges">1</b></span>
+          <kbd>Q</kbd>
+        </button>
+      </div>
+    </div>
+
+    <!-- Optional On-Screen Tactile Controls (Mobile / Tablet friendly) -->
+    <div id="touch-pad" class="touch-pad hidden" aria-label="螢幕方向按鈕">
+      <button id="tp-up" class="tp-btn tp-up" type="button" aria-label="跳躍">⬆</button>
+      <div class="tp-row">
+        <button id="tp-left" class="tp-btn" type="button" aria-label="左移">⬅</button>
+        <button id="tp-down" class="tp-btn" type="button" aria-label="翻滾速降">⬇</button>
+        <button id="tp-right" class="tp-btn" type="button" aria-label="右移">➡</button>
+      </div>
     </div>
 
     <!-- Bottom Right: Touch quick controls hint (helpful on desktop/tablet) -->
-    <div class="hud-controls-hint">
+    <div id="hud-controls-hint" class="hud-controls-hint">
       <span>←→ 換道</span>
       <span>↑ 跳躍</span>
-      <span>↓ 翻滾 / 速降</span>
+      <span>↓ 翻滾 / 壓頂</span>
+      <span>雙擊 護盾</span>
     </div>
   </div>
 
@@ -153,8 +190,17 @@
       <p id="go-reason-detail" class="modal-sub">罐頭吃太多跑不動了 🛁</p>
 
       <div class="go-score-hero">
-        <small>本次總分</small>
-        <strong id="go-score">0</strong>
+        <div class="go-rank-wrap">
+          <span id="go-rank-grade" class="go-rank-grade">A</span>
+          <div class="go-rank-info">
+            <small>本局稱號</small>
+            <strong id="go-rank-title" class="go-rank-title">巷口散步小橘</strong>
+          </div>
+        </div>
+        <div class="go-score-num">
+          <small>本次總分</small>
+          <strong id="go-score">0</strong>
+        </div>
       </div>
 
       <div class="go-stats-grid">
@@ -173,6 +219,14 @@
         <div class="go-stat">
           <span>⚖️ 最高體重</span>
           <strong id="go-weight">4.5 kg</strong>
+        </div>
+        <div class="go-stat">
+          <span>⚡ 驚險閃避</span>
+          <strong id="go-nearmiss">0 次</strong>
+        </div>
+        <div class="go-stat">
+          <span>🎳 撞飛障礙</span>
+          <strong id="go-smashes">0 個</strong>
         </div>
       </div>
 
@@ -211,9 +265,16 @@
         <div class="reserve-supply-banner">
           <div>
             <strong>📦 備用紙箱護盾補給</strong>
-            <p>跑酷途中按 <kbd>E</kbd> 或雙擊 <kbd>Space</kbd> 隨時穿紙箱保命！目前擁有：<b id="shop-box-count">2</b> 個</p>
+            <p>跑酷途中按 <kbd>E</kbd> 或雙擊畫面/空白鍵隨時穿紙箱保命！目前擁有：<b id="shop-box-count">2</b> 個</p>
           </div>
           <button id="btn-buy-box" class="btn-buy">🐟 45 購買 +1</button>
+        </div>
+        <div class="reserve-supply-banner rocket-banner">
+          <div>
+            <strong>🚀 開局噴射衝刺補給</strong>
+            <p>開跑前 5 秒內按 <kbd>Q</kbd> 或點按鈕高速無敵升空衝刺！目前擁有：<b id="shop-headstart-count">1</b> 個</p>
+          </div>
+          <button id="btn-buy-headstart" class="btn-buy">🐟 60 購買 +1</button>
         </div>
         <div id="upgrades-list" class="upgrades-list"></div>
       </div>
@@ -259,8 +320,9 @@
         <div class="controls-grid">
           <div class="ctrl-item"><kbd>←</kbd> <kbd>→</kbd> / <kbd>A</kbd> <kbd>D</kbd><span>左右切換三條跑道（手機左右滑）</span></div>
           <div class="ctrl-item"><kbd>↑</kbd> / <kbd>W</kbd> / <kbd>Space</kbd><span>跳躍跨過路障與肥皂水（手機上滑）</span></div>
-          <div class="ctrl-item"><kbd>↓</kbd> / <kbd>S</kbd><span>翻滾鑽過高空招牌 / 空中速降 / 胖橘撞飛路障！（手機下滑）</span></div>
-          <div class="ctrl-item"><kbd>E</kbd> / 雙擊 <kbd>Space</kbd><span>主動開啟備用紙箱護盾抵擋一次撞擊</span></div>
+          <div class="ctrl-item"><kbd>↓</kbd> / <kbd>S</kbd><span>翻滾鑽過高空招牌 / 空中速降泰山壓頂 / 胖橘撞飛路障！（手機下滑）</span></div>
+          <div class="ctrl-item"><kbd>E</kbd> / 雙擊畫面<span>主動開啟備用紙箱護盾抵擋一次撞擊</span></div>
+          <div class="ctrl-item"><kbd>Q</kbd><span>開跑前 5 秒啟動「開局噴射衝刺」無敵起飛</span></div>
         </div>
       </div>
 

@@ -5,17 +5,19 @@ export const LANES = [-LANE_WIDTH, 0, LANE_WIDTH];
 export const TRACK_WIDTH = 9.8;
 
 export const PHYSICS = {
-  baseSpeed: 21,
-  maxBaseSpeed: 39,
-  speedRampPerSec: 0.24,
-  gravity: -54,
-  baseJumpVelocity: 19.2,
-  springJumpVelocity: 27.5,
-  fastDropVelocity: -34,
-  rollDuration: 0.68,
-  laneSwitchSpeed: 15,
+  baseSpeed: 21.5,
+  maxBaseSpeed: 40,
+  speedRampPerSec: 0.25,
+  gravity: -58,
+  baseJumpVelocity: 19.8,
+  springJumpVelocity: 28.2,
+  fastDropVelocity: -42,
+  rollDuration: 0.64,
+  laneSwitchSpeed: 21,
   vanRoofHeight: 2.35,
   jetpackHeight: 6.4,
+  feverDuration: 7.0,
+  headstartDuration: 4.2,
 };
 
 // Fatness goes from 0 (3.5 kg) to 100 (12.0 kg)
@@ -364,15 +366,32 @@ export const ITEM_GUIDE = [
     tagType: 'power',
     desc: '飛上高空避開所有地面障礙，吃滿空中黃金魚乾航道，同時持續消耗熱量瘦身！',
   },
+  {
+    icon: '🎁',
+    name: '神秘紙箱盲盒',
+    tag: '隨機大獎！',
+    tagType: 'power',
+    desc: '稀有的閃亮盲盒！撿到立刻隨機開出：+50 魚乾、備用紙箱 +1、免費貓薄荷暴走、氣球起飛或瞬間暴瘦！',
+  },
+  {
+    icon: '🚀',
+    name: '開局噴射衝刺',
+    tag: '商店消耗品 [Q]',
+    tagType: 'good',
+    desc: '於開跑前 5 秒內按 Q 或點擊按鈕啟動！直接高速無敵衝刺 200+ 公尺並收割空中魚乾。',
+  },
 ];
 
 export const MISSION_POOL = [
   { id: 'fish_60', type: 'run_fish', target: 60, text: '單場收集 60 個小魚乾', reward: 50 },
   { id: 'cans_4', type: 'run_cans', target: 4, text: '單場吃掉 4 個豪華貓罐頭', reward: 65 },
   { id: 'dist_350', type: 'run_dist', target: 350, text: '單場奔跑突破 350 公尺', reward: 60 },
+  { id: 'nearmiss_3', type: 'run_nearmiss', target: 3, text: '單場達成 3 次驚險擦身閃避', reward: 75 },
   { id: 'smash_2', type: 'run_smash', target: 2, text: '胖橘翻滾或暴走撞飛 2 個障礙', reward: 75 },
+  { id: 'fever_1', type: 'run_fever', target: 1, text: '單場集滿並發動 1 次橘貓狂熱 (FEVER)', reward: 85 },
   { id: 'diet_3', type: 'run_diet', target: 3, text: '單場收集 3 個減肥道具（薄荷/逗貓棒）', reward: 70 },
   { id: 'roof_3', type: 'run_roof', target: 3, text: '單場跑上 3 次貨車車頂', reward: 80 },
+  { id: 'mystery_1', type: 'run_mystery', target: 1, text: '單場開啟 1 個神秘紙箱盲盒', reward: 90 },
   { id: 'fish_140', type: 'run_fish', target: 140, text: '單場收集 140 個小魚乾', reward: 110 },
   { id: 'dist_750', type: 'run_dist', target: 750, text: '單場奔跑突破 750 公尺', reward: 120 },
   { id: 'cans_8', type: 'run_cans', target: 8, text: '單場狂吃 8 個罐頭（大橘挑戰）', reward: 130 },
@@ -380,3 +399,24 @@ export const MISSION_POOL = [
   { id: 'dist_1200', type: 'run_dist', target: 1200, text: '單場奔跑突破 1200 公尺', reward: 180 },
   { id: 'total_fish_500', type: 'total_fish', target: 500, text: '累積收集 500 個小魚乾', reward: 150 },
 ];
+
+export function getRunRank(stats) {
+  const s = stats.score || 0;
+  let grade = 'C';
+  let color = '#94a3b8';
+  if (s >= 18000) { grade = 'S+'; color = '#f59e0b'; }
+  else if (s >= 9000) { grade = 'S'; color = '#f97316'; }
+  else if (s >= 4200) { grade = 'A'; color = '#22c55e'; }
+  else if (s >= 1600) { grade = 'B'; color = '#38bdf8'; }
+
+  let title = '巷口散步小橘';
+  if (stats.smashes >= 5) title = '拆遷大隊肉球王';
+  else if (stats.nearMisses >= 5) title = '刀尖舔魚閃避大師';
+  else if (stats.maxWeightKg >= 11.2) title = '傳說級阿嬤養的大橘';
+  else if (stats.cans >= 7) title = '豪華鮪魚罐頭鑑賞家';
+  else if (stats.fevers >= 2) title = '永動貓咪暴走傳說';
+  else if (stats.roofVisits >= 4) title = '飛簷走壁車頂俠';
+  else if (stats.distance >= 800) title = '洗澡哥永遠追不上的風';
+  else if (stats.fish >= 80) title = '黃金小魚乾富翁';
+  return { grade, color, title };
+}

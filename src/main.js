@@ -1,6 +1,6 @@
 // Entry point wiring 3D OrangeCatGame, AudioManager, SaveManager, and interactive DOM UI
 
-import { SKINS, UPGRADES, ITEM_GUIDE } from './config.js';
+import { SKINS, UPGRADES, ITEM_GUIDE, PHYSICS, getRunRank } from './config.js';
 import { SaveManager } from './storage.js';
 import { AudioManager } from './audio.js';
 import { OrangeCatGame } from './game.js';
@@ -10,6 +10,8 @@ const audio = new AudioManager(save.data.muted, save.data.bgmEnabled);
 
 // DOM Elements
 const canvas = document.getElementById('game-canvas');
+const screenFlash = document.getElementById('screen-flash');
+const speedLines = document.getElementById('speed-lines');
 const popupLayer = document.getElementById('popup-layer');
 const zoneBanner = document.getElementById('zone-banner');
 const zoneBannerName = document.getElementById('zone-banner-name');
@@ -23,6 +25,17 @@ const missionsModal = document.getElementById('missions-modal');
 const guideModal = document.getElementById('guide-modal');
 
 const el = (id) => document.getElementById(id);
+
+// --- Screen Flash FX ---
+let flashTimer = null;
+function triggerScreenFlash(color) {
+  screenFlash.style.background = color;
+  screenFlash.style.opacity = '1';
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => {
+    screenFlash.style.opacity = '0';
+  }, 110);
+}
 
 // --- Floating 3D-projected popup ---
 function showPopup(text, color, x, y) {
@@ -56,6 +69,9 @@ function refreshMenuStats() {
   el('btn-mute').textContent = save.data.muted ? '🔇' : '🔊';
   el('btn-mute').classList.toggle('off', save.data.muted);
   el('btn-bgm').classList.toggle('off', !save.data.bgmEnabled || save.data.muted);
+  el('btn-touchpad').classList.toggle('off', !save.data.showTouchPad);
+  el('touch-pad').classList.toggle('hidden', !save.data.showTouchPad);
+  el('hud-controls-hint').classList.toggle('hidden', !!save.data.showTouchPad);
 }
 
 // --- Render HUD ---
@@ -94,6 +110,23 @@ function updateHud(h) {
     fatTip.classList.add('hidden');
   }
 
+  // Speed lines FX during boost / Fever / Catnip / Jetpack
+  speedLines.classList.toggle('active', !!h.isBoosting);
+
+  // Fever energy bar
+  const feverCard = el('fever-card');
+  const inFever = h.timers.fever > 0;
+  feverCard.classList.toggle('active', inFever);
+  if (inFever) {
+    el('hud-fever-label').textContent = '🔥 橘貓狂熱 3x！';
+    el('hud-fever-pct').textContent = `${h.timers.fever.toFixed(1)}s`;
+    el('hud-fever-fill').style.width = `${Math.min(100, (h.timers.fever / PHYSICS.feverDuration) * 100)}%`;
+  } else {
+    el('hud-fever-label').textContent = '🔥 狂熱能量';
+    el('hud-fever-pct').textContent = `${Math.floor(h.feverCharge)}%`;
+    el('hud-fever-fill').style.width = `${Math.min(100, h.feverCharge)}%`;
+  }
+
   // Chaser warning
   const chaserWrap = el('chaser-warning');
   if (h.chaserProximity > 0.34) {
@@ -108,10 +141,12 @@ function updateHud(h) {
   list.textContent = '';
   const activeChips = [];
   if (h.hasShield) activeChips.push({ icon: '📦', label: '紙箱護盾', color: '#fbbf24' });
+  if (h.timers.fever > 0) activeChips.push({ icon: '🔥', label: `狂熱 ${h.timers.fever.toFixed(1)}s`, color: '#fde047' });
+  if (h.timers.headstart > 0) activeChips.push({ icon: '🚀', label: `衝刺 ${h.timers.headstart.toFixed(1)}s`, color: '#93c5fd' });
   if (h.timers.catnip > 0) activeChips.push({ icon: '🌿', label: `暴走 ${h.timers.catnip.toFixed(1)}s`, color: '#4ade80' });
   if (h.timers.magnet > 0) activeChips.push({ icon: '🧲', label: `磁鐵 ${h.timers.magnet.toFixed(1)}s`, color: '#f87171' });
   if (h.timers.spring > 0) activeChips.push({ icon: '🐾', label: `彈簧 ${h.timers.spring.toFixed(1)}s`, color: '#38bdf8' });
-  if (h.timers.jetpack > 0) activeChips.push({ icon: '🎈', label: `飛船 ${h.timers.jetpack.toFixed(1)}s`, color: '#fde047' });
+  if (h.timers.jetpack > 0 && h.timers.headstart <= 0) activeChips.push({ icon: '🎈', label: `飛船 ${h.timers.jetpack.toFixed(1)}s`, color: '#fde047' });
 
   for (const c of activeChips) {
     const chip = document.createElement('div');
@@ -121,13 +156,20 @@ function updateHud(h) {
     list.appendChild(chip);
   }
 
-  // Reserve box shield button
+  // Reserve box shield & Headstart Rocket buttons
   el('hud-box-charges').textContent = h.boxCharges;
   el('btn-reserve-shield').disabled = h.boxCharges <= 0 || h.hasShield || h.timers.jetpack > 0;
+  el('hud-headstart-charges').textContent = h.headstartCharges;
+  el('btn-headstart').classList.toggle('hidden', !h.canHeadstart);
 }
 
 // --- Render Game Over ---
 function renderGameOver(stats, meta) {
+  speedLines.classList.remove('active');
+  const rank = getRunRank(stats);
+  el('go-rank-grade').textContent = rank.grade;
+  el('go-rank-grade').style.background = rank.color;
+  el('go-rank-title').textContent = rank.title;
   el('go-reason-title').textContent = stats.reasonTitle;
   el('go-reason-detail').textContent = stats.reasonDetail;
   el('go-score').textContent = stats.score.toLocaleString();
@@ -135,6 +177,8 @@ function renderGameOver(stats, meta) {
   el('go-fish').textContent = `+${stats.fish.toLocaleString()}`;
   el('go-cans').textContent = `${stats.cans} 個`;
   el('go-weight').textContent = `${stats.maxWeightKg.toFixed(1)} kg`;
+  el('go-nearmiss').textContent = `${stats.nearMisses || 0} 次`;
+  el('go-smashes').textContent = `${stats.smashes || 0} 個`;
   el('go-new-record').classList.toggle('hidden', !meta.isNewHigh);
 
   const mBox = el('go-missions-cleared');
@@ -160,6 +204,8 @@ function renderShop() {
   el('shop-fishbones').textContent = save.data.fishbones.toLocaleString();
   el('shop-box-count').textContent = save.data.boxCharges || 0;
   el('btn-buy-box').disabled = save.data.fishbones < 45;
+  el('shop-headstart-count').textContent = save.data.headstartCharges || 0;
+  el('btn-buy-headstart').disabled = save.data.fishbones < 60;
 
   // Skins
   const skinsGrid = el('skins-grid');
@@ -308,6 +354,7 @@ function renderGuide() {
 const game = new OrangeCatGame(canvas, audio, save, {
   onHudUpdate: updateHud,
   onPopup: showPopup,
+  onScreenFlash: triggerScreenFlash,
   onZoneChange: showZoneBanner,
   onGameOver: renderGameOver,
   onStateChange: (state) => {
@@ -315,6 +362,7 @@ const game = new OrangeCatGame(canvas, audio, save, {
     hudOverlay.classList.toggle('hidden', state !== 'PLAYING');
     pauseModal.classList.toggle('hidden', state !== 'PAUSED');
     gameoverModal.classList.toggle('hidden', state !== 'GAMEOVER');
+    if (state !== 'PLAYING') speedLines.classList.remove('active');
     if (state === 'MENU') refreshMenuStats();
   },
 });
@@ -364,6 +412,41 @@ el('btn-go-menu').addEventListener('click', () => {
 
 el('btn-reserve-shield').addEventListener('click', () => {
   game.activateReserveShield();
+});
+
+el('btn-headstart').addEventListener('click', () => {
+  game.activateHeadstart();
+});
+
+// Interactive Menu Chonk Preview toggle
+let chonkPreviewOn = false;
+el('btn-chonk-preview').addEventListener('click', () => {
+  chonkPreviewOn = !chonkPreviewOn;
+  game.setMenuChonkPreview(chonkPreviewOn);
+  const btn = el('btn-chonk-preview');
+  btn.classList.toggle('active', chonkPreviewOn);
+  btn.textContent = chonkPreviewOn ? '✨ 變回瘦橘預覽' : '🥫 預覽變胖模式';
+});
+
+// Optional on-screen touch pad toggle & button bindings
+el('btn-touchpad').addEventListener('click', () => {
+  save.data.showTouchPad = !save.data.showTouchPad;
+  save.save();
+  refreshMenuStats();
+  audio.playUiClick();
+});
+
+el('tp-left').addEventListener('pointerdown', (e) => { e.preventDefault(); game.moveLane(-1); });
+el('tp-right').addEventListener('pointerdown', (e) => { e.preventDefault(); game.moveLane(1); });
+el('tp-up').addEventListener('pointerdown', (e) => { e.preventDefault(); game.jump(); });
+el('tp-down').addEventListener('pointerdown', (e) => { e.preventDefault(); game.rollOrFastDrop(); });
+
+el('btn-buy-headstart').addEventListener('click', () => {
+  if (save.buyHeadstartCharge(60)) {
+    audio.playBuySuccess();
+    renderShop();
+    refreshMenuStats();
+  }
 });
 
 el('btn-open-shop').addEventListener('click', () => {

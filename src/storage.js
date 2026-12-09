@@ -13,6 +13,8 @@ const DEFAULT_SAVE = {
   totalFish: 0,
   totalCans: 0,
   totalSmashes: 0,
+  totalNearMisses: 0,
+  totalFevers: 0,
   ownedSkins: ['classic'],
   equippedSkin: 'classic',
   upgrades: {
@@ -22,12 +24,14 @@ const DEFAULT_SAVE = {
     jetpack: 0,
     metabolism: 0,
   },
-  boxCharges: 2, // Subway Surfers Hoverboard equivalent: press E / double-tap Space!
+  boxCharges: 2, // Subway Surfers Hoverboard equivalent: press E / double-tap!
+  headstartCharges: 1, // Free gift rocket headstart: press Q at run start!
   multiplierLevel: 1,
   completedMissionIds: [],
-  activeMissionIds: ['fish_60', 'cans_4', 'dist_350'],
+  activeMissionIds: ['fish_60', 'cans_4', 'nearmiss_3'],
   muted: false,
   bgmEnabled: true,
+  showTouchPad: false,
 };
 
 export class SaveManager {
@@ -114,6 +118,26 @@ export class SaveManager {
     return true;
   }
 
+  buyHeadstartCharge(cost = 60) {
+    if (this.data.fishbones < cost) return false;
+    this.data.fishbones -= cost;
+    this.data.headstartCharges = (this.data.headstartCharges || 0) + 1;
+    this.save();
+    return true;
+  }
+
+  consumeHeadstartCharge() {
+    if ((this.data.headstartCharges || 0) <= 0) return false;
+    this.data.headstartCharges -= 1;
+    this.save();
+    return true;
+  }
+
+  grantBoxCharge(count = 1) {
+    this.data.boxCharges = (this.data.boxCharges || 0) + count;
+    this.save();
+  }
+
   getActiveMissions() {
     return this.data.activeMissionIds
       .map((id) => MISSION_POOL.find((m) => m.id === id))
@@ -130,6 +154,9 @@ export class SaveManager {
       else if (m.type === 'run_cans') val = runStats.cans;
       else if (m.type === 'run_dist') val = runStats.distance;
       else if (m.type === 'run_smash') val = runStats.smashes;
+      else if (m.type === 'run_nearmiss') val = runStats.nearMisses || 0;
+      else if (m.type === 'run_fever') val = runStats.fevers || 0;
+      else if (m.type === 'run_mystery') val = runStats.mysteryBoxes || 0;
       else if (m.type === 'run_diet') val = runStats.dietItems;
       else if (m.type === 'run_roof') val = runStats.roofVisits;
       else if (m.type === 'run_grandma') val = runStats.grandmaSurvived ? 1 : 0;
@@ -174,6 +201,8 @@ export class SaveManager {
     this.data.totalFish += runStats.fish;
     this.data.totalCans += runStats.cans;
     this.data.totalSmashes += runStats.smashes;
+    this.data.totalNearMisses = (this.data.totalNearMisses || 0) + (runStats.nearMisses || 0);
+    this.data.totalFevers = (this.data.totalFevers || 0) + (runStats.fevers || 0);
     const isNewHigh = runStats.score > this.data.highScore;
     if (isNewHigh) this.data.highScore = Math.floor(runStats.score);
     if (runStats.distance > this.data.bestDistance) {

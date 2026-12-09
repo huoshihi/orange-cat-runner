@@ -14,12 +14,14 @@ export class OrangeCatModel {
     this.visualFatness = 12;
     this.popBounce = 0; // Elastic pop when eating a can
     this.petBounce = 0; // Cute hop when petted on menu
+    this.squash = 0; // Positive = jump stretch, negative = landing/slam squash
     this.runCycle = 0;
     this.rollSpin = 0;
     this.isRolling = false;
     this.isGrounded = true;
     this.isFlying = false;
     this.isCatnip = false;
+    this.isFever = false;
     this.hasShield = false;
     this.hasMagnet = false;
     this.hasSpring = false;
@@ -449,11 +451,17 @@ export class OrangeCatModel {
     this.petBounce = 1.0;
   }
 
+  triggerSquash(amount) {
+    // +amount stretches vertically (jump takeoff), -amount squashes wide (landing/slam)
+    this.squash = amount;
+  }
+
   update(dt, speed, laneTilt, state = 'PLAYING') {
     // Smooth fatness interpolation
     this.visualFatness += (this.fatness - this.visualFatness) * Math.min(1, dt * 6.5);
     this.popBounce = Math.max(0, this.popBounce - dt * 3.2);
     this.petBounce = Math.max(0, this.petBounce - dt * 3.0);
+    this.squash += (0 - this.squash) * Math.min(1, dt * 13);
     if (this.stumbleFlash > 0) this.stumbleFlash = Math.max(0, this.stumbleFlash - dt);
 
     const fNorm = this.visualFatness / 100;
@@ -515,7 +523,9 @@ export class OrangeCatModel {
       this.bodyPivot.position.y = 0.48 + fNorm * 0.12;
       this.bodyPivot.scale.set(1.06, 0.72 + fNorm * 0.22, 0.92);
     } else {
-      this.bodyPivot.scale.set(1, 1, 1);
+      const sqY = 1 + this.squash * 0.28;
+      const sqXZ = 1 - this.squash * 0.16;
+      this.bodyPivot.scale.set(sqXZ, sqY, sqXZ);
       // Chonk waddle intensifies with fatness!
       const waddleAmp = 0.05 + fNorm * 0.18;
       const waddle = this.isGrounded && !this.isFlying ? Math.sin(this.runCycle) * waddleAmp : 0;
@@ -566,12 +576,17 @@ export class OrangeCatModel {
       this.magnetGroup.position.y = 1.9 + fNorm * 0.25 + Math.sin(this.runCycle * 0.6) * 0.1;
     }
 
-    this.catnipAura.visible = this.isCatnip || (this.isRolling && tier.chonkSmash);
+    this.catnipAura.visible = this.isFever || this.isCatnip || (this.isRolling && tier.chonkSmash);
     if (this.catnipAura.visible) {
-      this.catnipAura.rotation.z += dt * 7;
+      this.catnipAura.rotation.z += dt * (this.isFever ? 11 : 7);
       this.catnipAura.rotation.x = Math.PI * 0.5;
-      this.catnipAura.material.color.setHex(this.isCatnip ? 0x4ade80 : 0xf97316);
-      const pulse = 1 + Math.sin(this.runCycle * 2) * 0.12 + fNorm * 0.35;
+      if (this.isFever) {
+        const hue = (performance.now() * 0.0012) % 1;
+        this.catnipAura.material.color.setHSL(hue, 0.95, 0.58);
+      } else {
+        this.catnipAura.material.color.setHex(this.isCatnip ? 0x4ade80 : 0xf97316);
+      }
+      const pulse = 1 + Math.sin(this.runCycle * 2) * 0.14 + fNorm * 0.35;
       this.catnipAura.scale.set(pulse, pulse, 1);
     }
 

@@ -312,6 +312,29 @@ function createJetpackItemMesh() {
   return g;
 }
 
+function createMysteryBoxMesh() {
+  const g = new THREE.Group();
+  const boxMat = new THREE.MeshStandardMaterial({
+    color: 0x8b5cf6,
+    emissive: 0x5b21b6,
+    emissiveIntensity: 0.45,
+    roughness: 0.3,
+    metalness: 0.2,
+  });
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.76, 0.76), boxMat);
+  const rib1 = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.16, 0.8), MAT.gold);
+  const rib2 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.8, 0.8), MAT.gold);
+  const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.22), MAT.gold);
+  star.position.y = 0.62;
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(0.72, 0.05, 8, 20),
+    new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.85 })
+  );
+  ring.rotation.x = Math.PI / 2;
+  g.add(box, rib1, rib2, star, ring);
+  return g;
+}
+
 export class EntityManager {
   constructor(scene) {
     this.scene = scene;
@@ -394,6 +417,7 @@ export class EntityManager {
       smashed: false,
       smashVel: null,
       hitPuddle: false,
+      nearMissed: false,
     };
     this.obstacles.push(obs);
     return obs;
@@ -410,6 +434,7 @@ export class EntityManager {
     else if (type === 'shield') mesh = createShieldItemMesh();
     else if (type === 'spring') mesh = createSpringItemMesh();
     else if (type === 'jetpack') mesh = createJetpackItemMesh();
+    else if (type === 'mystery') mesh = createMysteryBoxMesh();
 
     mesh.position.set(LANES[laneIdx], yPos, zPos);
     this.scene.add(mesh);
@@ -437,18 +462,19 @@ export class EntityManager {
   pickRandomPowerup(fatness) {
     // Be helpful: if the player is very chonky, slightly increase odds of diet items!
     const r = Math.random();
+    if (r < 0.12) return 'mystery';
     if (fatness >= 58) {
-      if (r < 0.34) return 'catnip';
-      if (r < 0.64) return 'feather';
-      if (r < 0.76) return 'magnet';
-      if (r < 0.86) return 'shield';
-      if (r < 0.94) return 'spring';
+      if (r < 0.40) return 'catnip';
+      if (r < 0.66) return 'feather';
+      if (r < 0.78) return 'magnet';
+      if (r < 0.88) return 'shield';
+      if (r < 0.95) return 'spring';
       return 'jetpack';
     }
-    if (r < 0.22) return 'catnip';
-    if (r < 0.42) return 'feather';
-    if (r < 0.60) return 'magnet';
-    if (r < 0.76) return 'shield';
+    if (r < 0.28) return 'catnip';
+    if (r < 0.45) return 'feather';
+    if (r < 0.62) return 'magnet';
+    if (r < 0.77) return 'shield';
     if (r < 0.90) return 'spring';
     return 'jetpack';
   }
@@ -638,8 +664,24 @@ export class ParticleSystem {
   constructor(scene) {
     this.scene = scene;
     this.particles = [];
+    this.shockwaves = [];
     this.boxGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
     this.sphereGeo = new THREE.SphereGeometry(0.13, 6, 6);
+    this.ringGeo = new THREE.RingGeometry(0.45, 0.72, 24);
+  }
+
+  spawnShockwave(pos, colorHex = 0xf97316, maxScale = 4.2) {
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(this.ringGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(pos.x, pos.y + 0.08, pos.z);
+    this.scene.add(mesh);
+    this.shockwaves.push({ mesh, life: 0.38, maxLife: 0.38, maxScale });
   }
 
   burst(pos, colorHex, count = 12, speed = 8, isSphere = true) {
@@ -681,6 +723,21 @@ export class ParticleSystem {
       p.mesh.scale.setScalar(ratio);
       p.mesh.material.opacity = ratio;
     }
+
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      const s = this.shockwaves[i];
+      s.life -= dt;
+      if (s.life <= 0) {
+        this.scene.remove(s.mesh);
+        s.mesh.material.dispose();
+        this.shockwaves.splice(i, 1);
+        continue;
+      }
+      const p = 1 - s.life / s.maxLife;
+      const sc = 0.6 + p * s.maxScale;
+      s.mesh.scale.set(sc, sc, 1);
+      s.mesh.material.opacity = (1 - p) * 0.85;
+    }
   }
 
   clear() {
@@ -688,6 +745,11 @@ export class ParticleSystem {
       this.scene.remove(p.mesh);
       p.mesh.material.dispose();
     }
+    for (const s of this.shockwaves) {
+      this.scene.remove(s.mesh);
+      s.mesh.material.dispose();
+    }
     this.particles = [];
+    this.shockwaves = [];
   }
 }

@@ -183,6 +183,40 @@ export class AudioManager {
     this.tone(880, 0.14, 'triangle', 0.14, 1175, 0.07);
   }
 
+  playNearMiss() {
+    // Crisp high-speed dodge whoosh + chime!
+    this.noise(0.08, 0.08, 2200);
+    this.tone(740, 0.08, 'sine', 0.1, 1120);
+    this.tone(1120, 0.1, 'triangle', 0.09, 1480, 0.04);
+  }
+
+  playFeverStart() {
+    // Triumphant rising rainbow Fever fanfare!
+    [523, 659, 784, 1046, 1318].forEach((f, i) => {
+      this.tone(f, 0.16, 'triangle', 0.14, f * 1.06, i * 0.05);
+    });
+  }
+
+  playMysteryBox() {
+    // Exciting mystery box jingle!
+    [587, 740, 880, 1175, 1480].forEach((f, i) => {
+      this.tone(f, 0.12, 'sine', 0.12, f * 1.04, i * 0.045);
+    });
+  }
+
+  playSlam(isChonk = false) {
+    // Meaty fast-drop landing thud!
+    this.noise(0.12, isChonk ? 0.18 : 0.1, isChonk ? 260 : 520);
+    this.tone(isChonk ? 120 : 165, 0.14, 'sine', isChonk ? 0.18 : 0.11, 48);
+  }
+
+  playHeadstart() {
+    // Rocket ignition swoosh!
+    this.noise(0.45, 0.16, 1200);
+    this.tone(240, 0.38, 'sawtooth', 0.12, 980);
+    this.tone(480, 0.35, 'triangle', 0.11, 1440, 0.06);
+  }
+
   startBgm() {
     if (this.muted || !this.bgmEnabled || this.isPlayingBgm) return;
     this.unlock();
