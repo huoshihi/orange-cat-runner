@@ -38,17 +38,21 @@ export class OrangeCatGame {
     this.cat.applySkin(this.save.data.equippedSkin);
     this.scene.add(this.cat.root);
 
-    // 3D Rival Cat for Online Versus / AI Battle!
-    this.rivalCat = new OrangeCatModel();
-    this.rivalHalo = new THREE.Mesh(
-      new THREE.TorusGeometry(0.95, 0.06, 8, 24),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 })
-    );
-    this.rivalHalo.rotation.x = Math.PI / 2;
-    this.rivalHalo.position.y = 0.14;
-    this.rivalCat.root.add(this.rivalHalo);
-    this.rivalCat.root.visible = false;
-    this.scene.add(this.rivalCat.root);
+    // Up to 3 simultaneous 3D Rival Cats for 2–4 Player Online / AI Grand Prix!
+    const haloColors = [0x38bdf8, 0xc084fc, 0xf43f5e];
+    this.rivalCats = haloColors.map((hex) => {
+      const model = new OrangeCatModel();
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(0.95, 0.06, 8, 24),
+        new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.88 })
+      );
+      halo.rotation.x = Math.PI / 2;
+      halo.position.y = 0.14;
+      model.root.add(halo);
+      model.root.visible = false;
+      this.scene.add(model.root);
+      return { model, halo, colorHex: hex };
+    });
 
     this.chaser = new GroomerChaserModel();
     this.scene.add(this.chaser.root);
@@ -56,14 +60,13 @@ export class OrangeCatGame {
     this.entities = new EntityManager(this.scene);
     this.particles = new ParticleSystem(this.scene);
 
-    // Versus mode state
+    // Versus mode state (supports 2 to 4 players!)
     this.mp = null;
     this.versus = {
       active: false,
       mode: 'none',
       timeLeft: 75,
-      opponentName: '',
-      opponentSkin: 'cool',
+      playerCount: 2,
       attacksSent: 0,
       attacksReceived: 0,
       lastConfig: null,
@@ -283,11 +286,15 @@ export class OrangeCatGame {
     this.mp = mp;
   }
 
+  hideAllRivals() {
+    for (const r of this.rivalCats) r.model.root.visible = false;
+  }
+
   startGame() {
     this.audio.unlock();
     this.versus.active = false;
     this.versus.mode = 'none';
-    this.rivalCat.root.visible = false;
+    this.hideAllRivals();
     this.entities.setSeed(null);
     this.resetRunState();
     this.camera.position.set(0, 5.2, 8.6);
@@ -304,26 +311,35 @@ export class OrangeCatGame {
     this.versus.active = true;
     this.versus.mode = cfg.mode;
     this.versus.timeLeft = cfg.duration || 75;
-    this.versus.opponentName = cfg.opponent?.name || '神秘橘貓';
-    this.versus.opponentSkin = cfg.opponent?.skin || 'cool';
+    this.versus.playerCount = (cfg.players || []).length || 2;
     this.versus.attacksSent = 0;
     this.versus.attacksReceived = 0;
     this.versus.lastConfig = cfg;
 
     this.entities.setSeed(cfg.seed);
     this.resetRunState();
-    this.rivalCat.applySkin(this.versus.opponentSkin);
-    this.rivalCat.fatness = 14;
-    this.rivalCat.visualFatness = 14;
-    this.rivalCat.root.position.set(LANES[2], 0, -2);
-    this.rivalCat.root.visible = true;
+
+    // Configure up to 3 simultaneous 3D Rival Cats!
+    const opps = this.mp ? this.mp.getOpponents() : [];
+    this.rivalCats.forEach((slot, idx) => {
+      const opp = opps[idx];
+      if (opp) {
+        slot.model.applySkin(opp.skin || 'cool');
+        slot.model.fatness = 14;
+        slot.model.visualFatness = 14;
+        slot.model.root.position.set(LANES[idx % 3], 0, -1.8 - idx * 0.9);
+        slot.model.root.visible = true;
+      } else {
+        slot.model.root.visible = false;
+      }
+    });
 
     this.camera.position.set(0, 5.2, 8.6);
     this.camera.lookAt(0, 1.5, -10);
     this.state = 'PLAYING';
     this.audio.playCountdown(true);
     this.audio.startBgm();
-    this.emitPopup(`⚔️ 對戰開始！VS ${this.versus.opponentName}`, '#38bdf8');
+    this.emitPopup(`⚔️ ${this.versus.playerCount} 貓大亂鬥開始！衝啊！`, '#38bdf8');
     this.cb.onStateChange?.('PLAYING');
   }
 
@@ -351,14 +367,19 @@ export class OrangeCatGame {
     }
   }
 
-  handleOpponentKO(opp) {
+  handleLastCatStanding() {
     if (this.state !== 'PLAYING' || !this.versus.active) return;
-    this.finishVersusMatch(true, `對手 ${opp.name} 出局了！`, opp.koReason || '對手撞上障礙，你贏得最終勝利！');
+    this.finishVersusMatch(true, '🏆 最後生存橘貓！奪得第 1 名！', '所有對手都已出局，你是這條街最強的橘貓！');
   }
 
-  finishVersusMatch(won, reasonTitle, reasonDetail) {
+  finishVersusMatch(wonOverride, reasonTitle, reasonDetail) {
     this.state = 'GAMEOVER';
     this.audio.stopBgm();
+    const standings = this.mp ? this.mp.getSortedStandings() : [];
+    const myId = this.mp?.myId || 'p0';
+    const myRank = Math.max(1, standings.findIndex((p) => p.id === myId) + 1);
+    const won = wonOverride !== null ? wonOverride : myRank === 1;
+
     if (won) {
       this.audio.playVictory();
       this.cb.onScreenFlash?.('rgba(250, 204, 21, 0.36)');
@@ -368,9 +389,9 @@ export class OrangeCatGame {
       this.cb.onScreenFlash?.('rgba(239, 68, 68, 0.38)');
     }
 
-    const opp = this.mp?.opponent || { name: this.versus.opponentName, score: 0, distance: 0 };
-    const bonusFish = won ? 120 : 40;
-    this.save.recordVersusResult(won, bonusFish);
+    const rewardTable = [150, 90, 55, 35];
+    const bonusFish = rewardTable[Math.min(3, myRank - 1)] || 35;
+    this.save.recordVersusResult(myRank === 1, bonusFish);
 
     const runStats = {
       score: Math.floor(this.score),
@@ -389,13 +410,21 @@ export class OrangeCatGame {
       reasonTitle,
       reasonDetail,
       versus: {
-        won,
+        won: myRank === 1,
+        rank: myRank,
+        totalPlayers: standings.length || 2,
         mode: this.versus.mode,
         bonusFish,
-        opponentName: opp.name,
-        opponentScore: Math.floor(opp.score || 0),
-        opponentDistance: Math.floor(opp.distance || 0),
         attacksSent: this.versus.attacksSent,
+        standings: standings.map((p) => ({
+          id: p.id,
+          isMe: p.id === myId,
+          name: p.name,
+          score: Math.floor(p.score),
+          distance: Math.floor(p.distance),
+          alive: p.alive,
+          weightKg: fatnessToKg(p.fatness),
+        })),
       },
     };
     const meta = this.save.recordRun({ ...runStats, fish: this.runFish });
@@ -421,10 +450,12 @@ export class OrangeCatGame {
   returnToMenu() {
     this.state = 'MENU';
     this.versus.active = false;
-    this.rivalCat.root.visible = false;
+    this.hideAllRivals();
     this.audio.stopBgm();
     this.camera.fov = this.baseFov;
+    this.camera.position.set(1.1, 2.05, -3.8);
     this.camera.rotation.set(0, 0, 0);
+    this.camera.lookAt(0, 0.95, -0.1);
     this.camera.updateProjectionMatrix();
     this.menuOrbitAngle = 0;
     this.resetRunState();
@@ -1042,7 +1073,7 @@ export class OrangeCatGame {
     // Subtle cinematic banking tilt into lane turns!
     this.camera.rotation.z = this.laneTilt * 0.08;
 
-    // 13.5 Versus Mode: Live Opponent Sync, 3D Rival Cat Rendering, & Match Countdown!
+    // 13.5 Versus Mode: Live Multi-Opponent Sync (up to 4 cats!), 3D Rival Rendering, & Countdown!
     let versusHud = null;
     if (this.versus.active && this.mp) {
       this.versus.timeLeft = Math.max(0, this.versus.timeLeft - dt);
@@ -1059,40 +1090,59 @@ export class OrangeCatGame {
         elapsed: this.elapsed,
       });
 
-      const opp = this.mp.opponent;
-      const relZ = (this.distance - opp.distance) * 1.9; // Negative = ahead of player!
-      this.rivalCat.root.visible = opp.alive && relZ > -52 && relZ < 14;
-      if (this.rivalCat.root.visible) {
-        this.rivalCat.root.position.x += (opp.x - this.rivalCat.root.position.x) * Math.min(1, dt * 12);
-        this.rivalCat.root.position.y += (opp.y - this.rivalCat.root.position.y) * Math.min(1, dt * 12);
-        this.rivalCat.root.position.z += (relZ - this.rivalCat.root.position.z) * Math.min(1, dt * 8);
-        this.rivalCat.fatness = opp.fatness;
-        this.rivalCat.isRolling = !!opp.isRolling;
-        this.rivalCat.isFlying = !!opp.isFlying;
-        this.rivalCat.isGrounded = opp.y <= 0.1;
-        this.rivalCat.update(dt, this.currentSpeed, 0, 'PLAYING');
-        this.rivalHalo.rotation.z += dt * 4;
-      }
+      const opps = this.mp.getOpponents();
+      const rivalColorHexMap = new Map();
+      const hexList = ['#38bdf8', '#c084fc', '#f43f5e'];
 
+      this.rivalCats.forEach((slot, idx) => {
+        const opp = opps[idx];
+        if (!opp) {
+          slot.model.root.visible = false;
+          return;
+        }
+        rivalColorHexMap.set(opp.id, hexList[idx]);
+        const relZ = (this.distance - opp.distance) * 1.9; // Negative = ahead of player!
+        slot.model.root.visible = opp.alive && relZ > -56 && relZ < 14;
+        if (slot.model.root.visible) {
+          slot.model.root.position.x += (opp.x - slot.model.root.position.x) * Math.min(1, dt * 12);
+          slot.model.root.position.y += (opp.y - slot.model.root.position.y) * Math.min(1, dt * 12);
+          slot.model.root.position.z += (relZ - slot.model.root.position.z) * Math.min(1, dt * 8);
+          slot.model.fatness = opp.fatness;
+          slot.model.isRolling = !!opp.isRolling;
+          slot.model.isFlying = !!opp.isFlying;
+          slot.model.isGrounded = opp.y <= 0.1;
+          slot.model.update(dt, this.currentSpeed, 0, 'PLAYING');
+          slot.halo.rotation.z += dt * 4;
+        }
+      });
+
+      const sorted = this.mp.getSortedStandings();
+      const myId = this.mp.myId;
+      const myRank = Math.max(1, sorted.findIndex((p) => p.id === myId) + 1);
       versusHud = {
         timeLeft: Math.ceil(this.versus.timeLeft),
-        myName: this.save.getPlayerName(),
-        oppName: opp.name,
-        oppScore: Math.floor(opp.score),
-        oppDist: Math.floor(opp.distance),
-        oppWeightKg: fatnessToKg(opp.fatness),
-        leadMeters: Math.round(this.distance - opp.distance),
+        myRank,
+        totalPlayers: sorted.length,
+        standings: sorted.map((p, i) => ({
+          rank: i + 1,
+          isMe: p.id === myId,
+          name: p.name,
+          score: Math.floor(p.score),
+          weightKg: fatnessToKg(p.fatness),
+          alive: p.alive,
+          color: p.id === myId ? '#facc15' : rivalColorHexMap.get(p.id) || '#38bdf8',
+        })),
       };
 
-      // Time up -> Higher score wins!
+      // Time up -> Ranked #1 to #4 by score!
       if (this.versus.timeLeft <= 0) {
-        const won = Math.floor(this.score) >= Math.floor(opp.score);
+        const won = myRank === 1;
         this.finishVersusMatch(
           won,
-          won ? '🏆 75秒對決獲勝！' : '😿 75秒對決惜敗！',
+          won ? `🏆 75秒大亂鬥冠軍！第 1 / ${sorted.length} 名` : `🏁 75秒大亂鬥結束！獲得第 ${myRank} / ${sorted.length} 名`,
           won
-            ? `你以 ${Math.floor(this.score).toLocaleString()} 分擊敗 ${opp.name} (${Math.floor(opp.score).toLocaleString()} 分)！`
-            : `${opp.name} 以 ${Math.floor(opp.score).toLocaleString()} 分略勝一籌，再來一局復仇！`
+            ? `你以 ${Math.floor(this.score).toLocaleString()} 分稱霸全場！`
+            : `差一點就能搶下第一名，再來一局復仇！`
         );
         return;
       }
@@ -1155,9 +1205,9 @@ export class OrangeCatGame {
       }
       if (this.versus.active && this.mp) {
         this.versus.attacksSent += 1;
-        this.mp.sendAttack('can');
+        const target = this.mp.sendAttack('can');
         this.audio.playAttackSend();
-        this.emitPopup('😈 空投罐頭攻擊對手！', '#c084fc');
+        this.emitPopup(target ? `😈 空投罐頭攻擊 ${target.name}！` : '😈 空投罐頭攻擊對手！', '#c084fc');
       }
     } else if (it.type === 'churu') {
       const pts = 90 * mult;

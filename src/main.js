@@ -4,7 +4,7 @@ import { SKINS, UPGRADES, ITEM_GUIDE, PHYSICS, getRunRank } from './config.js';
 import { SaveManager } from './storage.js';
 import { AudioManager } from './audio.js';
 import { OrangeCatGame } from './game.js';
-import { MultiplayerManager, AI_RIVALS } from './multiplayer.js';
+import { MultiplayerManager, AI_PRESETS, MAX_PLAYERS } from './multiplayer.js';
 
 const save = new SaveManager();
 const audio = new AudioManager(save.data.muted, save.data.bgmEnabled);
@@ -76,7 +76,7 @@ function refreshMenuStats() {
   el('touch-pad').classList.toggle('hidden', !save.data.showTouchPad);
   el('hud-controls-hint').classList.toggle('hidden', !!save.data.showTouchPad);
   const wins = save.data.versusWins || 0;
-  el('menu-vs-sub').textContent = wins > 0 ? `已奪 ${wins} 勝・雙人 / AI` : '雙人連線 / AI 對決';
+  el('menu-vs-sub').textContent = wins > 0 ? `已奪 ${wins} 冠・最多 4 人` : '最多 4 人大亂鬥！';
 }
 
 // --- Render HUD ---
@@ -167,26 +167,38 @@ function updateHud(h) {
   el('hud-headstart-charges').textContent = h.headstartCharges;
   el('btn-headstart').classList.toggle('hidden', !h.canHeadstart);
 
-  // Live Versus HUD
+  // Live 2–4 Player Versus Leaderboard HUD
   if (h.versus) {
     versusHud.classList.remove('hidden');
-    el('vs-hud-my-name').textContent = h.versus.myName;
-    el('vs-hud-my-score').textContent = h.score.toLocaleString();
-    el('vs-hud-opp-name').textContent = h.versus.oppName;
-    el('vs-hud-opp-score').textContent = h.versus.oppScore.toLocaleString();
-    el('vs-hud-opp-weight').textContent = `${h.versus.oppWeightKg} kg`;
-    el('vs-hud-timer').textContent = `${h.versus.timeLeft}s`;
-    const leadEl = el('vs-hud-lead');
-    const lm = h.versus.leadMeters;
-    leadEl.classList.remove('ahead', 'behind');
-    if (lm > 0) {
-      leadEl.textContent = `領先 +${lm}m`;
-      leadEl.classList.add('ahead');
-    } else if (lm < 0) {
-      leadEl.textContent = `落後 ${lm}m`;
-      leadEl.classList.add('behind');
-    } else {
-      leadEl.textContent = '並駕齊驅';
+    el('vs-hud-rank').textContent = `第 ${h.versus.myRank} / ${h.versus.totalPlayers} 名`;
+    el('vs-hud-timer').textContent = `⏱ ${h.versus.timeLeft}s`;
+    const board = el('vs-hud-board');
+    board.textContent = '';
+    for (const row of h.versus.standings) {
+      const div = document.createElement('div');
+      div.className = `vs-board-row${row.isMe ? ' me' : ''}${row.alive ? '' : ' ko'}`;
+
+      const left = document.createElement('div');
+      left.className = 'vs-row-left';
+      const dot = document.createElement('span');
+      dot.className = 'vs-dot';
+      dot.style.background = row.color;
+      const name = document.createElement('span');
+      name.className = 'vs-row-name';
+      name.textContent = `#${row.rank} ${row.name}`;
+      left.append(dot, name);
+
+      const right = document.createElement('div');
+      right.className = 'vs-row-right';
+      const kg = document.createElement('span');
+      kg.className = 'vs-row-kg';
+      kg.textContent = row.alive ? `${row.weightKg}kg` : 'KO';
+      const sc = document.createElement('strong');
+      sc.textContent = row.score.toLocaleString();
+      right.append(kg, sc);
+
+      div.append(left, right);
+      board.appendChild(div);
     }
   } else {
     versusHud.classList.add('hidden');
@@ -198,16 +210,29 @@ function renderGameOver(stats, meta) {
   speedLines.classList.remove('active');
   versusHud.classList.add('hidden');
   const vsBanner = el('go-versus-banner');
+  const vsStandings = el('go-versus-standings');
   const restartBtn = el('btn-go-restart');
   if (stats.versus) {
     const v = stats.versus;
+    const medals = ['🥇', '🥈', '🥉', '🐾'];
     vsBanner.className = `go-versus-banner ${v.won ? 'win' : 'lose'}`;
-    vsBanner.textContent = v.won
-      ? `🏆 對戰勝利！擊敗 ${v.opponentName} (${v.opponentScore.toLocaleString()}分) ・ 獎勵 +${v.bonusFish} 🐟`
-      : `⚔️ 對戰結束！對手 ${v.opponentName} (${v.opponentScore.toLocaleString()}分) ・ 參與獎 +${v.bonusFish} 🐟`;
+    vsBanner.textContent = `${medals[Math.min(3, v.rank - 1)]} ${v.totalPlayers} 貓大亂鬥獲得第 ${v.rank} 名！獎勵 +${v.bonusFish} 🐟`;
+    vsStandings.textContent = '';
+    v.standings.forEach((p, idx) => {
+      const row = document.createElement('div');
+      row.className = `go-podium-row${p.isMe ? ' me' : ''}`;
+      const left = document.createElement('span');
+      left.textContent = `${medals[Math.min(3, idx)]} ${p.name}${p.isMe ? ' (你)' : ''}`;
+      const right = document.createElement('span');
+      right.textContent = `${p.score.toLocaleString()} 分・${p.distance}m${p.alive ? '' : ' (KO)'}`;
+      row.append(left, right);
+      vsStandings.appendChild(row);
+    });
+    vsStandings.classList.remove('hidden');
     restartBtn.textContent = '⚔️ 再戰一局';
   } else {
     vsBanner.className = 'go-versus-banner hidden';
+    vsStandings.classList.add('hidden');
     restartBtn.textContent = '▶ 再跑一局 (Space)';
   }
   const rank = getRunRank(stats);
@@ -414,7 +439,7 @@ const game = new OrangeCatGame(canvas, audio, save, {
   },
 });
 
-let lastVersusRivalId = 'normal';
+let lastPresetId = 'party4';
 const mp = new MultiplayerManager({
   onStatus: (type, text, code) => {
     const bar = el('vs-status-bar');
@@ -425,13 +450,48 @@ const mp = new MultiplayerManager({
       el('vs-room-box').classList.remove('hidden');
     }
   },
-  onConnected: (opp, isHost) => {
-    el('vs-lobby-me').textContent = `🐱 ${save.getPlayerName()}`;
-    el('vs-lobby-opp').textContent = `🐱 ${opp.name}`;
+  onRosterUpdate: (players, myId, isHost) => {
+    const slotsEl = el('vs-lobby-slots');
+    slotsEl.textContent = '';
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const p = players[i];
+      const slot = document.createElement('div');
+      if (p) {
+        const skin = SKINS.find((s) => s.id === p.skin) || SKINS[0];
+        slot.className = `vs-slot${p.id === myId ? ' me' : ''}`;
+        const ico = document.createElement('span');
+        ico.className = 'vs-slot-ico';
+        ico.textContent = skin.icon;
+        const nm = document.createElement('span');
+        nm.className = 'vs-slot-name';
+        nm.textContent = p.name;
+        const tag = document.createElement('span');
+        tag.className = 'vs-slot-tag';
+        tag.textContent = p.isHost ? '👑 房主' : p.id === myId ? '⭐ 你' : '✓ 就緒';
+        slot.append(ico, nm, tag);
+      } else {
+        slot.className = 'vs-slot empty';
+        const ico = document.createElement('span');
+        ico.className = 'vs-slot-ico';
+        ico.textContent = '🐾';
+        const nm = document.createElement('span');
+        nm.className = 'vs-slot-name';
+        nm.textContent = `位置 P${i + 1}`;
+        const tag = document.createElement('span');
+        tag.className = 'vs-slot-tag';
+        tag.textContent = '等待加入...';
+        slot.append(ico, nm, tag);
+      }
+      slotsEl.appendChild(slot);
+    }
+
     el('vs-lobby-ready').classList.remove('hidden');
+    el('vs-fill-ai-wrap').classList.toggle('hidden', !isHost);
     const startBtn = el('btn-start-p2p');
     startBtn.disabled = !isHost;
-    startBtn.textContent = isHost ? '🚀 開始 75 秒線上對決！' : '⏳ 等待房主按下開始...';
+    startBtn.textContent = isHost
+      ? `🚀 開始大亂鬥！(目前 ${players.length}/${MAX_PLAYERS} 位真人)`
+      : '⏳ 等待房主按下開始...';
     audio.playBuySuccess();
   },
   onMatchStart: (cfg) => {
@@ -442,8 +502,8 @@ const mp = new MultiplayerManager({
   onAttackReceived: (kind, fromName) => {
     game.receiveVersusAttack(kind, fromName);
   },
-  onOpponentKO: (opp) => {
-    game.handleOpponentKO(opp);
+  onMatchEndByLastStanding: () => {
+    game.handleLastCatStanding();
   },
   onDisconnect: (msg) => {
     el('vs-lobby-ready').classList.add('hidden');
@@ -451,7 +511,7 @@ const mp = new MultiplayerManager({
     bar.textContent = msg;
     bar.className = 'vs-status-bar err';
     if (game.state === 'PLAYING' && game.versus.active && game.versus.mode === 'p2p') {
-      game.finishVersusMatch(true, '對手斷線離場！', '對方中途退出對戰，由你獲得勝利！');
+      game.finishVersusMatch(null, '房主已關閉房間', '連線中斷，已依目前名次結算獎勵！');
     }
   },
 });
@@ -464,30 +524,33 @@ function renderVersusModal() {
 
   const grid = el('ai-rivals-grid');
   grid.textContent = '';
-  for (const r of AI_RIVALS) {
-    const skin = SKINS.find((s) => s.id === r.skin) || SKINS[0];
+  for (const preset of AI_PRESETS) {
     const card = document.createElement('div');
     card.className = 'ai-rival-card';
 
     const top = document.createElement('div');
-    const icon = document.createElement('div');
-    icon.className = 'skin-icon';
-    icon.textContent = skin.icon;
+    const icons = document.createElement('div');
+    icons.className = 'skin-icon';
+    icons.textContent = preset.rivals.map((r) => (SKINS.find((s) => s.id === r.skin) || SKINS[0]).icon).join(' ');
     const badge = document.createElement('span');
     badge.className = 'ai-rival-badge';
-    badge.textContent = `${r.badge} ・ 勝場獎勵 +${r.reward} 🐟`;
+    badge.textContent = `${preset.badge} ・ 冠軍 +150 🐟`;
     const h4 = document.createElement('h4');
-    h4.textContent = r.name;
-    top.append(icon, badge, h4);
+    h4.textContent = preset.name;
+    const desc = document.createElement('p');
+    desc.style.fontSize = '12px';
+    desc.style.color = '#6b5344';
+    desc.textContent = `對手：${preset.rivals.map((r) => r.name.replace(' (AI)', '')).join('、')}`;
+    top.append(icons, badge, h4, desc);
 
     const btn = document.createElement('button');
     btn.className = 'btn-primary';
-    btn.textContent = '⚔️ 立即開戰！';
+    btn.textContent = '⚔️ 4 貓開戰！';
     btn.addEventListener('click', () => {
       audio.playUiClick();
-      lastVersusRivalId = r.id;
+      lastPresetId = preset.id;
       mp.setMyProfile(save.getPlayerName(), save.data.equippedSkin);
-      mp.startAIMatch(r.id);
+      mp.startAIGrandPrix(preset.id);
     });
     card.append(top, btn);
     grid.appendChild(card);
@@ -524,13 +587,17 @@ el('btn-go-restart').addEventListener('click', () => {
   audio.playUiClick();
   if (game.versus.active) {
     if (game.versus.mode === 'ai') {
-      mp.startAIMatch(lastVersusRivalId);
+      mp.startAIGrandPrix(lastPresetId);
     } else if (game.versus.mode === 'p2p') {
-      mp.startP2PMatch();
+      mp.rematch();
     }
     return;
   }
   game.startGame();
+});
+
+el('chk-fill-ai').addEventListener('change', (e) => {
+  mp.setFillAI(e.target.checked);
 });
 
 el('btn-open-versus').addEventListener('click', () => {

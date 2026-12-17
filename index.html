@@ -73,7 +73,7 @@
         </button>
         <button id="btn-open-versus" class="btn-versus-giant">
           <span>⚔️ 線上對戰</span>
-          <small id="menu-vs-sub">雙人連線 / AI 對決</small>
+          <small id="menu-vs-sub">最多 4 人大亂鬥！</small>
         </button>
       </div>
       <div class="menu-nav-row">
@@ -123,21 +123,13 @@
       </div>
     </div>
 
-    <!-- Top Center: Live Versus Battle HUD -->
+    <!-- Top Center: Live 2–4 Player Versus Leaderboard HUD -->
     <div id="versus-hud" class="versus-hud hidden">
-      <div class="vs-side vs-me">
-        <small id="vs-hud-my-name">我方</small>
-        <strong id="vs-hud-my-score">0</strong>
+      <div class="vs-hud-head">
+        <span id="vs-hud-rank" class="vs-rank-pill">第 1 / 4 名</span>
+        <span id="vs-hud-timer" class="vs-timer">⏱ 75s</span>
       </div>
-      <div class="vs-center">
-        <span id="vs-hud-timer" class="vs-timer">75s</span>
-        <span id="vs-hud-lead" class="vs-lead">平手 0m</span>
-      </div>
-      <div class="vs-side vs-opp">
-        <small id="vs-hud-opp-name">對手</small>
-        <strong id="vs-hud-opp-score">0</strong>
-        <span id="vs-hud-opp-weight" class="vs-opp-kg">4.5 kg</span>
-      </div>
+      <div id="vs-hud-board" class="vs-hud-board"></div>
     </div>
 
     <!-- Top Right: Score & Pause -->
@@ -210,6 +202,7 @@
     <div class="modal-card gameover-card">
       <div id="go-new-record" class="new-record-ribbon hidden">🎉 刷新歷史最高分！</div>
       <div id="go-versus-banner" class="go-versus-banner hidden"></div>
+      <div id="go-versus-standings" class="go-versus-standings hidden"></div>
       <h2 id="go-reason-title">被洗澡哥追上啦！</h2>
       <p id="go-reason-detail" class="modal-sub">罐頭吃太多跑不動了 🛁</p>
 
@@ -370,8 +363,8 @@
     <div class="modal-card wide">
       <div class="modal-header">
         <div>
-          <h2>⚔️ 橘貓線上對戰大廳</h2>
-          <p class="modal-sub">同場 3D 競速、即時空投罐頭干擾對手！支援好友雙人 P2P 連線與 AI 急速配對。</p>
+          <h2>⚔️ 橘貓線上對戰大廳（最多 4 人！）</h2>
+          <p class="modal-sub">支援 2～4 位好友 P2P 同場大亂鬥，或單人秒開 4 貓 AI 錦標賽！</p>
         </div>
         <button class="modal-close" data-close="versus-modal" aria-label="關閉">✕</button>
       </div>
@@ -383,12 +376,12 @@
       </div>
 
       <div class="vs-rules-note">
-        ⚡ <b>對戰規則（75 秒決戰）</b>：同賽道 3D 競速！吃下 <b>🥫 罐頭</b> 或觸發 <b>🔥 狂熱</b> 會空投罐頭幫對手增重減速；撞飛障礙會丟出肥皂水；開 <b>📦 紙箱護盾</b> 可完美擋下對手干擾！
+        ⚡ <b>4 貓大亂鬥規則（75 秒決戰）</b>：最多 4 隻 3D 橘貓同賽道競速！吃下 <b>🥫 罐頭</b> 或觸發 <b>🔥 狂熱</b> 會鎖定領先者空投罐頭增重；撞飛障礙會丟肥皂水；開 <b>📦 紙箱護盾</b> 可反彈干擾！依名次頒發 🥇150 / 🥈90 / 🥉55 / 🐾35 🐟。
       </div>
 
       <div class="tab-bar">
-        <button class="vs-tab-btn active" data-vstab="ai">🤖 急速配對（AI 3D 對手）</button>
-        <button class="vs-tab-btn" data-vstab="p2p">🌐 好友雙人連線（P2P 房間）</button>
+        <button class="vs-tab-btn active" data-vstab="ai">🤖 4 貓大亂鬥（AI 急速配對）</button>
+        <button class="vs-tab-btn" data-vstab="p2p">🌐 好友 2～4 人連線（P2P 房間）</button>
       </div>
 
       <!-- AI Instant Matchmaking Tab -->
@@ -400,8 +393,8 @@
       <div id="vstab-p2p" class="vs-tab-pane">
         <div class="p2p-grid">
           <div class="p2p-box">
-            <h4>🏠 建立對戰房間（當房主）</h4>
-            <p>產生 4 位數房號與邀請連結，傳給朋友點開即可同場競速！</p>
+            <h4>🏠 建立 4 人房間（當房主）</h4>
+            <p>產生 4 位數房號與邀請連結，最多可同時邀請 3 位朋友加入同場競速！</p>
             <button id="btn-create-room" class="btn-primary">建立新房間</button>
             <div id="vs-room-box" class="room-code-box hidden">
               <span class="room-code-label">房間代碼</span>
@@ -412,7 +405,7 @@
 
           <div class="p2p-box">
             <h4>🔑 加入朋友的房間</h4>
-            <p>輸入朋友分享的 4 位數房號，立即連線開跑！</p>
+            <p>輸入房主分享的 4 位數房號（每房最多 4 人），立即加入大廳！</p>
             <div class="join-row">
               <input id="vs-join-input" class="vs-input code-input" type="text" maxlength="6" placeholder="例如 4829" inputmode="numeric" />
               <button id="btn-join-room" class="btn-secondary">加入房間</button>
@@ -423,12 +416,12 @@
         <div id="vs-status-bar" class="vs-status-bar">尚未建立或加入房間</div>
 
         <div id="vs-lobby-ready" class="vs-lobby-ready hidden">
-          <div class="vs-matchup">
-            <span id="vs-lobby-me">我方橘貓</span>
-            <strong>VS</strong>
-            <span id="vs-lobby-opp">對手橘貓</span>
-          </div>
-          <button id="btn-start-p2p" class="btn-primary">🚀 開始 75 秒線上對決！</button>
+          <div id="vs-lobby-slots" class="vs-lobby-slots"></div>
+          <label id="vs-fill-ai-wrap" class="vs-fill-ai-label">
+            <input id="chk-fill-ai" type="checkbox" checked />
+            <span>🤖 空位自動補滿 AI 橘貓（湊齊 4 隻貓開戰！）</span>
+          </label>
+          <button id="btn-start-p2p" class="btn-primary">🚀 開始 4 貓線上對決！</button>
         </div>
       </div>
     </div>

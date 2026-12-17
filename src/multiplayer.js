@@ -1,84 +1,146 @@
-// Real-time Serverless P2P Multiplayer (PeerJS WebRTC) + Smart AI Rival Versus Engine
+// Real-time 2–4 Player Serverless P2P Multiplayer (PeerJS Host-Star) + 4-Cat AI Grand Prix Engine
 
-import { LANES, SKINS } from './config.js';
+import { LANES } from './config.js';
 
 const PEER_PREFIX = 'chonkdash-cat-';
+export const MAX_PLAYERS = 4;
 
-export const AI_RIVALS = [
+export const RIVAL_HALO_COLORS = [0x38bdf8, 0xc084fc, 0xf43f5e];
+export const RIVAL_HALO_HEX = ['#38bdf8', '#c084fc', '#f43f5e'];
+
+export const AI_PRESETS = [
   {
-    id: 'easy',
-    name: '貪吃小橘 (AI)',
-    badge: '輕鬆',
-    skin: 'sushi',
-    speedFactor: 0.90,
-    mistakeChance: 0.0022,
-    attackInterval: 11,
-    reward: 65,
+    id: 'party4',
+    name: '四貓大亂鬥・輕鬆派對',
+    badge: '4人混戰・輕鬆',
+    count: 3,
+    speedFactor: 0.91,
+    mistakeChance: 0.0020,
+    attackInterval: 10.5,
+    rivals: [
+      { name: '壽司小橘 (AI)', skin: 'sushi' },
+      { name: '墨鏡暖橘 (AI)', skin: 'cool' },
+      { name: '魔法胖橘 (AI)', skin: 'wizard' },
+    ],
   },
   {
-    id: 'normal',
-    name: '街頭大佬橘 (AI)',
-    badge: '標準',
-    skin: 'cool',
+    id: 'street4',
+    name: '四貓大亂鬥・街頭激戰',
+    badge: '4人混戰・標準',
+    count: 3,
     speedFactor: 1.0,
     mistakeChance: 0.0011,
     attackInterval: 8.5,
-    reward: 100,
+    rivals: [
+      { name: '街頭大佬橘 (AI)', skin: 'cool' },
+      { name: '法師喵星人 (AI)', skin: 'wizard' },
+      { name: '太空奶油橘 (AI)', skin: 'astro' },
+    ],
   },
   {
-    id: 'hard',
-    name: '傳說橘貓王 (AI)',
-    badge: '高手',
-    skin: 'king',
-    speedFactor: 1.09,
-    mistakeChance: 0.00045,
-    attackInterval: 6.8,
-    reward: 150,
+    id: 'royal4',
+    name: '四貓大亂鬥・橘王爭霸',
+    badge: '4人混戰・高手',
+    count: 3,
+    speedFactor: 1.08,
+    mistakeChance: 0.0005,
+    attackInterval: 7.0,
+    rivals: [
+      { name: '傳說橘貓王 (AI)', skin: 'king' },
+      { name: '星際太空橘 (AI)', skin: 'astro' },
+      { name: '極速壽司橘 (AI)', skin: 'sushi' },
+    ],
   },
 ];
 
+const AI_FILL_POOL = [
+  { name: '壽司小橘 (AI)', skin: 'sushi' },
+  { name: '墨鏡大佬橘 (AI)', skin: 'cool' },
+  { name: '魔法胖橘 (AI)', skin: 'wizard' },
+  { name: '太空奶油橘 (AI)', skin: 'astro' },
+];
+
+function createPlayerEntry(id, name, skin, isAI = false, isHost = false) {
+  return {
+    id,
+    name: String(name || '橘貓跑者').slice(0, 14),
+    skin: skin || 'classic',
+    isAI,
+    isHost,
+    x: 0,
+    y: 0,
+    distance: 0,
+    score: 0,
+    fatness: 14,
+    isRolling: false,
+    isFlying: false,
+    alive: true,
+    koReason: '',
+  };
+}
+
 export class MultiplayerManager {
   constructor(callbacks) {
-    // callbacks: { onStatus, onConnected, onMatchStart, onOpponentState, onAttackReceived, onOpponentKO, onDisconnect }
+    // callbacks: { onStatus, onRosterUpdate, onMatchStart, onAttackReceived, onMatchEndByLastStanding, onDisconnect }
     this.cb = callbacks;
     this.mode = 'none'; // 'none' | 'p2p' | 'ai'
     this.isHost = false;
     this.roomCode = null;
+    this.myId = 'p0';
     this.peer = null;
-    this.conn = null;
-    this.myProfile = { name: '橘貓跑者', skin: 'classic' };
-    this.opponent = {
-      name: '神秘對手',
-      skin: 'cool',
-      x: 0,
-      y: 0,
-      distance: 0,
-      score: 0,
-      fatness: 14,
-      isRolling: false,
-      isFlying: false,
-      alive: true,
-      koReason: '',
-    };
+    this.hostConn = null; // Guest -> Host connection
+    this.guestConns = new Map(); // Host: playerId -> DataConnection
+    this.nextGuestIdx = 1;
 
-    // AI Rival simulation state
-    this.aiConfig = null;
-    this.aiState = null;
+    this.myProfile = { name: '橘貓跑者', skin: 'classic' };
+    this.players = []; // Up to 4 player state objects (including me!)
+    this.aiControllers = new Map(); // playerId -> AI sim state
+    this.aiDifficulty = { speedFactor: 0.98, mistakeChance: 0.0012, attackInterval: 9.0 };
     this.syncAccum = 0;
+    this.fillAI = true;
+    this.lastMatchArgs = null;
   }
 
   setMyProfile(name, skin) {
-    this.myProfile = { name: name || '橘貓跑者', skin: skin || 'classic' };
-    if (this.conn && this.conn.open) {
-      this.send({ type: 'hello', profile: this.myProfile });
+    this.myProfile = { name: String(name || '橘貓跑者').slice(0, 14), skin: skin || 'classic' };
+    const me = this.getMe();
+    if (me) {
+      me.name = this.myProfile.name;
+      me.skin = this.myProfile.skin;
+      if (this.mode === 'p2p') {
+        if (this.isHost) this.broadcastRoster();
+        else this.sendToHost({ type: 'hello', profile: this.myProfile });
+      }
     }
   }
 
-  isActive() {
-    return this.mode === 'p2p' || this.mode === 'ai';
+  setFillAI(enabled) {
+    this.fillAI = !!enabled;
   }
 
-  // --- P2P ROOM HOSTING ---
+  getMe() {
+    return this.players.find((p) => p.id === this.myId) || null;
+  }
+
+  getOpponents() {
+    return this.players.filter((p) => p.id !== this.myId);
+  }
+
+  getSortedStandings() {
+    return [...this.players].sort((a, b) => {
+      if (a.alive !== b.alive) return a.alive ? -1 : 1;
+      if (b.score !== a.score) return b.score - a.score;
+      return b.distance - a.distance;
+    });
+  }
+
+  getMyRank() {
+    const sorted = this.getSortedStandings();
+    const idx = sorted.findIndex((p) => p.id === this.myId);
+    return idx >= 0 ? idx + 1 : 1;
+  }
+
+  // --- P2P HOST (UP TO 4 PLAYERS) ---
   createRoom() {
     this.disconnect();
     if (typeof window.Peer === 'undefined') {
@@ -87,9 +149,12 @@ export class MultiplayerManager {
     }
     this.mode = 'p2p';
     this.isHost = true;
+    this.myId = 'p0';
+    this.nextGuestIdx = 1;
     const code = String(Math.floor(1000 + Math.random() * 9000));
     this.roomCode = code;
-    this.cb.onStatus?.('connecting', '正在建立線上對戰房間...');
+    this.players = [createPlayerEntry('p0', this.myProfile.name, this.myProfile.skin, false, true)];
+    this.cb.onStatus?.('connecting', '正在建立 4 人線上對戰房間...');
 
     try {
       this.peer = new window.Peer(PEER_PREFIX + code, {
@@ -101,33 +166,60 @@ export class MultiplayerManager {
           ],
         },
       });
-    } catch (err) {
-      this.cb.onStatus?.('error', '無法初始化連線，請改用 AI 急速配對。');
+    } catch {
+      this.cb.onStatus?.('error', '無法初始化連線，請改用 AI 4 人大亂鬥。');
       return;
     }
 
     this.peer.on('open', () => {
-      this.cb.onStatus?.('waiting', `房間已建立！房號：${code}（等待對手加入...）`, code);
+      this.cb.onStatus?.('waiting', `房間已建立！房號：${code}（目前 1/${MAX_PLAYERS} 人，等待好友加入...）`, code);
+      this.cb.onRosterUpdate?.(this.players, this.myId, true);
     });
 
     this.peer.on('connection', (conn) => {
-      if (this.conn && this.conn.open) {
-        conn.close();
+      const humanCount = this.players.filter((p) => !p.isAI).length;
+      if (humanCount >= MAX_PLAYERS) {
+        conn.on('open', () => {
+          conn.send({ type: 'full' });
+          setTimeout(() => conn.close(), 150);
+        });
         return;
       }
-      this.attachConnection(conn);
+      const pid = `p${this.nextGuestIdx++}`;
+      this.guestConns.set(pid, conn);
+      const guest = createPlayerEntry(pid, `橘貓好友#${this.guestConns.size}`, 'cool', false, false);
+      this.players.push(guest);
+
+      conn.on('open', () => {
+        conn.send({ type: 'welcome', yourId: pid, roomCode: this.roomCode });
+        this.broadcastRoster();
+      });
+
+      conn.on('data', (msg) => this.handleHostReceive(pid, msg));
+
+      conn.on('close', () => {
+        this.guestConns.delete(pid);
+        const target = this.players.find((p) => p.id === pid);
+        if (target) {
+          target.alive = false;
+          target.koReason = '斷線離開';
+        }
+        // Remove disconnected guests cleanly if still in lobby
+        this.players = this.players.filter((p) => p.id !== pid);
+        this.broadcastRoster();
+      });
     });
 
     this.peer.on('error', (err) => {
       const msg =
         err.type === 'unavailable-id'
           ? '房號剛好重複，請再點一次建立房間！'
-          : '無法連上 P2P 信令伺服器（可能受網路防火牆限制），建議試試 AI 急速配對！';
+          : '無法連上 P2P 信令伺服器（可能受網路防火牆限制），建議試試 AI 4 人大亂鬥！';
       this.cb.onStatus?.('error', msg);
     });
   }
 
-  // --- P2P ROOM JOINING ---
+  // --- P2P GUEST JOIN ---
   joinRoom(rawCode) {
     const code = String(rawCode || '').replace(/\D/g, '').slice(0, 6);
     if (code.length < 4) {
@@ -161,7 +253,20 @@ export class MultiplayerManager {
 
     this.peer.on('open', () => {
       const conn = this.peer.connect(PEER_PREFIX + code, { reliable: true });
-      this.attachConnection(conn);
+      this.hostConn = conn;
+
+      conn.on('open', () => {
+        this.sendToHost({ type: 'hello', profile: this.myProfile });
+        this.cb.onStatus?.('connected', `已加入房間 ${code}！等待房主開始對戰...`, code);
+      });
+
+      conn.on('data', (msg) => this.handleGuestReceive(msg));
+
+      conn.on('close', () => {
+        if (this.mode === 'p2p') {
+          this.cb.onDisconnect?.('與房主斷開連線');
+        }
+      });
     });
 
     this.peer.on('error', (err) => {
@@ -173,259 +278,399 @@ export class MultiplayerManager {
     });
   }
 
-  attachConnection(conn) {
-    this.conn = conn;
-    conn.on('open', () => {
-      this.send({ type: 'hello', profile: this.myProfile });
-      this.cb.onStatus?.('connected', '已成功連線！準備開戰！', this.roomCode);
-    });
-
-    conn.on('data', (msg) => {
-      if (!msg || typeof msg !== 'object') return;
-      if (msg.type === 'hello') {
-        this.opponent.name = String(msg.profile?.name || '神秘橘貓').slice(0, 14);
-        this.opponent.skin = msg.profile?.skin || 'classic';
-        this.cb.onConnected?.(this.opponent, this.isHost);
-      } else if (msg.type === 'start') {
-        this.resetOpponentRun();
-        this.cb.onMatchStart?.({
-          mode: 'p2p',
-          seed: msg.seed,
-          duration: msg.duration || 75,
-          opponent: this.opponent,
-        });
-      } else if (msg.type === 'state') {
-        this.opponent.x = msg.x ?? 0;
-        this.opponent.y = msg.y ?? 0;
-        this.opponent.distance = msg.dist ?? 0;
-        this.opponent.score = msg.score ?? 0;
-        this.opponent.fatness = msg.fatness ?? 14;
-        this.opponent.isRolling = !!msg.rolling;
-        this.opponent.isFlying = !!msg.flying;
-        this.opponent.alive = msg.alive !== false;
-        this.cb.onOpponentState?.(this.opponent);
-      } else if (msg.type === 'attack') {
-        this.cb.onAttackReceived?.(msg.kind, this.opponent.name);
-      } else if (msg.type === 'ko') {
-        this.opponent.alive = false;
-        this.opponent.score = msg.score ?? this.opponent.score;
-        this.opponent.distance = msg.dist ?? this.opponent.distance;
-        this.opponent.koReason = msg.reason || '撞上障礙出局';
-        this.cb.onOpponentKO?.(this.opponent);
-      } else if (msg.type === 'rematch_req') {
-        if (this.isHost) {
-          this.startP2PMatch();
-        }
-      }
-    });
-
-    conn.on('close', () => {
-      if (this.mode === 'p2p') {
-        this.cb.onDisconnect?.('對手已離開房間');
-      }
-    });
+  handleHostReceive(fromId, msg) {
+    if (!msg || typeof msg !== 'object') return;
+    const p = this.players.find((x) => x.id === fromId);
+    if (msg.type === 'hello' && p) {
+      p.name = String(msg.profile?.name || p.name).slice(0, 14);
+      p.skin = msg.profile?.skin || p.skin;
+      this.broadcastRoster();
+    } else if (msg.type === 'state' && p) {
+      p.x = msg.x ?? p.x;
+      p.y = msg.y ?? p.y;
+      p.distance = msg.dist ?? p.distance;
+      p.score = msg.score ?? p.score;
+      p.fatness = msg.fatness ?? p.fatness;
+      p.isRolling = !!msg.rolling;
+      p.isFlying = !!msg.flying;
+    } else if (msg.type === 'attack' && p) {
+      this.routeAttackFrom(fromId, p.name, msg.kind);
+    } else if (msg.type === 'ko' && p) {
+      p.alive = false;
+      p.score = msg.score ?? p.score;
+      p.distance = msg.dist ?? p.distance;
+      p.koReason = msg.reason || '出局';
+      this.broadcastSnapshot();
+      this.checkLastCatStanding();
+    }
   }
 
+  handleGuestReceive(msg) {
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'full') {
+      this.cb.onStatus?.('error', '房間已滿（最多 4 人）！');
+      this.disconnect();
+    } else if (msg.type === 'welcome') {
+      this.myId = msg.yourId;
+      this.sendToHost({ type: 'hello', profile: this.myProfile });
+    } else if (msg.type === 'roster') {
+      this.players = msg.players || [];
+      this.cb.onRosterUpdate?.(this.players, this.myId, false);
+      const count = this.players.filter((p) => !p.isAI).length;
+      this.cb.onStatus?.('connected', `已連線！房間人數 ${count}/${MAX_PLAYERS}，等待房主開戰！`, this.roomCode);
+    } else if (msg.type === 'start') {
+      this.players = msg.players || this.players;
+      this.cb.onMatchStart?.({
+        mode: 'p2p',
+        seed: msg.seed,
+        duration: msg.duration || 75,
+        players: this.players,
+        myId: this.myId,
+      });
+    } else if (msg.type === 'snapshot') {
+      const incoming = msg.players || [];
+      for (const inc of incoming) {
+        if (inc.id === this.myId) continue;
+        const local = this.players.find((p) => p.id === inc.id);
+        if (local) {
+          Object.assign(local, inc);
+        }
+      }
+      this.checkLastCatStanding();
+    } else if (msg.type === 'attack') {
+      this.cb.onAttackReceived?.(msg.kind, msg.fromName || '對手');
+    }
+  }
+
+  broadcastRoster() {
+    // Strip transient AI placeholders while waiting in lobby
+    const humans = this.players.filter((p) => !p.isAI);
+    this.players = humans;
+    const payload = { type: 'roster', players: humans };
+    for (const conn of this.guestConns.values()) {
+      if (conn.open) conn.send(payload);
+    }
+    this.cb.onRosterUpdate?.(this.players, this.myId, true);
+    this.cb.onStatus?.(
+      humans.length >= 2 ? 'connected' : 'waiting',
+      `房間 ${this.roomCode}：目前 ${humans.length}/${MAX_PLAYERS} 位玩家連線中！`,
+      this.roomCode
+    );
+  }
+
+  broadcastSnapshot() {
+    if (!this.isHost || this.mode !== 'p2p') return;
+    const payload = {
+      type: 'snapshot',
+      players: this.players.map((p) => ({
+        id: p.id,
+        x: Number(p.x.toFixed(2)),
+        y: Number(p.y.toFixed(2)),
+        distance: Math.floor(p.distance),
+        score: Math.floor(p.score),
+        fatness: Math.round(p.fatness),
+        isRolling: p.isRolling,
+        isFlying: p.isFlying,
+        alive: p.alive,
+        koReason: p.koReason,
+      })),
+    };
+    for (const conn of this.guestConns.values()) {
+      if (conn.open) {
+        try { conn.send(payload); } catch {}
+      }
+    }
+  }
+
+  sendToHost(payload) {
+    if (this.hostConn && this.hostConn.open) {
+      try { this.hostConn.send(payload); } catch {}
+    }
+  }
+
+  // --- START P2P MATCH (2–4 PLAYERS, OPTIONALLY BACKFILLED WITH AI TO 4) ---
   startP2PMatch() {
-    if (this.mode !== 'p2p' || !this.conn || !this.conn.open) return;
-    if (!this.isHost) {
-      this.send({ type: 'rematch_req' });
+    if (this.mode !== 'p2p' || !this.isHost) return;
+    // Keep only humans first, reset everyone
+    const humans = this.players.filter((p) => !p.isAI);
+    if (humans.length < 2 && !this.fillAI) {
+      this.cb.onStatus?.('error', '至少需要 2 位玩家（或勾選「空位自動補滿 AI」）才能開戰！');
       return;
     }
+
+    this.players = humans.map((p) => createPlayerEntry(p.id, p.name, p.skin, false, p.isHost));
+    this.aiControllers.clear();
+
+    // Optionally fill empty slots up to 4 cats with AI!
+    if (this.fillAI) {
+      let aiIdx = 0;
+      while (this.players.length < MAX_PLAYERS) {
+        const pick = AI_FILL_POOL[aiIdx % AI_FILL_POOL.length];
+        const aiId = `ai_${aiIdx++}`;
+        const aiPlayer = createPlayerEntry(aiId, pick.name, pick.skin, true, false);
+        aiPlayer.x = LANES[aiIdx % 3];
+        this.players.push(aiPlayer);
+        this.aiControllers.set(aiId, this.createAISimState(aiIdx % 3, 9.0));
+      }
+    }
+
+    this.aiDifficulty = { speedFactor: 0.98, mistakeChance: 0.0011, attackInterval: 9.0 };
     const seed = Math.floor(Math.random() * 2147483640) + 1;
     const duration = 75;
-    this.resetOpponentRun();
-    this.send({ type: 'start', seed, duration });
+    const startMsg = { type: 'start', seed, duration, players: this.players };
+    for (const conn of this.guestConns.values()) {
+      if (conn.open) conn.send(startMsg);
+    }
+
+    this.lastMatchArgs = { type: 'p2p' };
     this.cb.onMatchStart?.({
       mode: 'p2p',
       seed,
       duration,
-      opponent: this.opponent,
+      players: this.players,
+      myId: this.myId,
     });
   }
 
-  // --- INSTANT AI RIVAL MATCH ---
-  startAIMatch(rivalId = 'normal') {
+  // --- INSTANT 4-PLAYER AI GRAND PRIX ---
+  startAIGrandPrix(presetId = 'party4') {
     this.disconnect();
     this.mode = 'ai';
     this.isHost = true;
-    const cfg = AI_RIVALS.find((r) => r.id === rivalId) || AI_RIVALS[1];
-    this.aiConfig = cfg;
-    const randomSkins = SKINS.map((s) => s.id);
-    this.opponent = {
-      name: cfg.name,
-      skin: cfg.skin || randomSkins[Math.floor(Math.random() * randomSkins.length)],
-      x: LANES[2],
-      y: 0,
-      distance: 0,
-      score: 0,
-      fatness: 14,
-      isRolling: false,
-      isFlying: false,
-      alive: true,
-      koReason: '',
+    this.myId = 'p0';
+    const preset = AI_PRESETS.find((p) => p.id === presetId) || AI_PRESETS[0];
+    this.aiDifficulty = {
+      speedFactor: preset.speedFactor,
+      mistakeChance: preset.mistakeChance,
+      attackInterval: preset.attackInterval,
     };
-    this.aiState = {
-      laneIdx: 2,
-      laneTimer: 1.4,
-      jumpTimer: 2.2,
-      rollTimer: 0,
-      velY: 0,
-      attackTimer: cfg.attackInterval,
-      canTimer: 5.5,
-      dietTimer: 10.5,
-    };
+
+    this.players = [createPlayerEntry('p0', this.myProfile.name, this.myProfile.skin, false, true)];
+    this.aiControllers.clear();
+
+    preset.rivals.forEach((r, idx) => {
+      const id = `ai_${idx}`;
+      const lane = idx % 3;
+      const aiP = createPlayerEntry(id, r.name, r.skin, true, false);
+      aiP.x = LANES[lane];
+      this.players.push(aiP);
+      this.aiControllers.set(id, this.createAISimState(lane, preset.attackInterval + idx * 2.2));
+    });
+
     const seed = Math.floor(Math.random() * 2147483640) + 1;
+    this.lastMatchArgs = { type: 'ai', presetId: preset.id };
     this.cb.onMatchStart?.({
       mode: 'ai',
-      rivalId: cfg.id,
+      presetId: preset.id,
       seed,
       duration: 75,
-      opponent: this.opponent,
+      players: this.players,
+      myId: this.myId,
     });
   }
 
-  resetOpponentRun() {
-    this.opponent.x = 0;
-    this.opponent.y = 0;
-    this.opponent.distance = 0;
-    this.opponent.score = 0;
-    this.opponent.fatness = 14;
-    this.opponent.isRolling = false;
-    this.opponent.isFlying = false;
-    this.opponent.alive = true;
-    this.opponent.koReason = '';
+  rematch() {
+    if (this.lastMatchArgs?.type === 'ai') {
+      this.startAIGrandPrix(this.lastMatchArgs.presetId);
+    } else if (this.mode === 'p2p' && this.isHost) {
+      this.startP2PMatch();
+    }
   }
 
-  send(payload) {
-    if (this.mode === 'p2p' && this.conn && this.conn.open) {
-      try {
-        this.conn.send(payload);
-      } catch {
-        // Ignore transient channel errors
+  createAISimState(startLane, firstAttackDelay) {
+    return {
+      laneIdx: startLane,
+      laneTimer: 1.0 + Math.random() * 1.4,
+      jumpTimer: 1.8 + Math.random() * 2.4,
+      rollTimer: 0,
+      velY: 0,
+      attackTimer: firstAttackDelay + Math.random() * 3.5,
+      canTimer: 4.5 + Math.random() * 5,
+      dietTimer: 9.0 + Math.random() * 6,
+      skillJitter: 0.94 + Math.random() * 0.12, // Each AI cat has unique pace!
+    };
+  }
+
+  // Target the current #1 leader (or #2 if the attacker IS #1!) — Mario Kart excitement!
+  pickAttackTarget(fromId) {
+    const aliveOthers = this.getSortedStandings().filter((p) => p.alive && p.id !== fromId);
+    return aliveOthers.length > 0 ? aliveOthers[0] : null;
+  }
+
+  routeAttackFrom(fromId, fromName, kind) {
+    const target = this.pickAttackTarget(fromId);
+    if (!target) return null;
+
+    if (target.id === this.myId) {
+      this.cb.onAttackReceived?.(kind, fromName);
+    } else if (target.isAI) {
+      if (kind === 'can') target.fatness = Math.min(98, target.fatness + 15);
+      else target.distance = Math.max(0, target.distance - 2.6);
+    } else if (this.isHost) {
+      const conn = this.guestConns.get(target.id);
+      if (conn && conn.open) {
+        conn.send({ type: 'attack', kind, fromName });
       }
+    }
+    return target;
+  }
+
+  sendAttack(kind) {
+    const me = this.getMe();
+    if (!me) return null;
+    if (this.isHost) {
+      return this.routeAttackFrom(this.myId, me.name, kind);
+    }
+    this.sendToHost({ type: 'attack', kind });
+    return this.pickAttackTarget(this.myId);
+  }
+
+  sendKO(score, distance, reason) {
+    const me = this.getMe();
+    if (me) {
+      me.alive = false;
+      me.score = Math.floor(score);
+      me.distance = Math.floor(distance);
+      me.koReason = reason;
+    }
+    if (this.mode === 'p2p') {
+      if (this.isHost) this.broadcastSnapshot();
+      else this.sendToHost({ type: 'ko', score: Math.floor(score), dist: Math.floor(distance), reason });
+    }
+  }
+
+  checkLastCatStanding() {
+    const alive = this.players.filter((p) => p.alive);
+    const me = this.getMe();
+    if (alive.length <= 1 && me && me.alive && this.players.length >= 2) {
+      this.cb.onMatchEndByLastStanding?.(this.getSortedStandings());
     }
   }
 
   sendMyState(dt, myState) {
+    const me = this.getMe();
+    if (me && me.alive) {
+      me.x = myState.x;
+      me.y = myState.y;
+      me.distance = myState.distance;
+      me.score = myState.score;
+      me.fatness = myState.fatness;
+      me.isRolling = myState.isRolling;
+      me.isFlying = myState.isFlying;
+    }
+
+    // Host simulates any AI cats in the room (works for both 4P AI Grand Prix & P2P Fill-AI!)
+    if (this.isHost && this.aiControllers.size > 0) {
+      this.updateAllAIs(dt, myState);
+    }
+
     if (this.mode === 'p2p') {
       this.syncAccum += dt;
       if (this.syncAccum >= 0.05) {
         this.syncAccum = 0;
-        this.send({
-          type: 'state',
-          x: Number(myState.x.toFixed(2)),
-          y: Number(myState.y.toFixed(2)),
-          dist: Math.floor(myState.distance),
-          score: Math.floor(myState.score),
-          fatness: Math.round(myState.fatness),
-          rolling: myState.isRolling,
-          flying: myState.isFlying,
-          alive: true,
-        });
-      }
-    } else if (this.mode === 'ai' && this.opponent.alive) {
-      this.updateAIRival(dt, myState);
-    }
-  }
-
-  sendAttack(kind) {
-    if (this.mode === 'p2p') {
-      this.send({ type: 'attack', kind });
-    } else if (this.mode === 'ai' && this.opponent.alive) {
-      // AI visibly receives your attack (gets fatter and slows slightly!)
-      if (kind === 'can') {
-        this.opponent.fatness = Math.min(98, this.opponent.fatness + 15);
-      } else if (kind === 'soap') {
-        this.opponent.distance = Math.max(0, this.opponent.distance - 2.5);
+        if (this.isHost) {
+          this.broadcastSnapshot();
+        } else {
+          this.sendToHost({
+            type: 'state',
+            x: Number(myState.x.toFixed(2)),
+            y: Number(myState.y.toFixed(2)),
+            dist: Math.floor(myState.distance),
+            score: Math.floor(myState.score),
+            fatness: Math.round(myState.fatness),
+            rolling: myState.isRolling,
+            flying: myState.isFlying,
+          });
+        }
       }
     }
   }
 
-  sendKO(score, distance, reason) {
-    if (this.mode === 'p2p') {
-      this.send({ type: 'ko', score: Math.floor(score), dist: Math.floor(distance), reason });
-    }
-  }
+  updateAllAIs(dt, playerState) {
+    const cfg = this.aiDifficulty;
+    let anyKO = false;
 
-  updateAIRival(dt, playerState) {
-    const cfg = this.aiConfig;
-    const ai = this.aiState;
-    const opp = this.opponent;
+    for (const [id, ai] of this.aiControllers.entries()) {
+      const opp = this.players.find((p) => p.id === id);
+      if (!opp || !opp.alive) continue;
 
-    // Gentle rubber-banding so the AI stays visibly exciting near the player!
-    const distDiff = playerState.distance - opp.distance; // positive = player ahead
-    const rubberBand = Math.max(0.86, Math.min(1.16, 1 + distDiff * 0.008));
-    const fatPenalty = 1 - (opp.fatness / 100) * 0.28;
-    const aiSpeed = Math.max(12, playerState.baseSpeed * cfg.speedFactor * fatPenalty * rubberBand);
+      const distDiff = playerState.distance - opp.distance;
+      const rubberBand = Math.max(0.84, Math.min(1.18, 1 + distDiff * 0.0075));
+      const fatPenalty = 1 - (opp.fatness / 100) * 0.26;
+      const aiSpeed = Math.max(11, playerState.baseSpeed * cfg.speedFactor * ai.skillJitter * fatPenalty * rubberBand);
 
-    opp.distance += aiSpeed * 0.45 * dt;
-    opp.score += aiSpeed * (0.76 + (cfg.speedFactor - 0.9) * 0.6) * dt * (playerState.baseMult || 1);
+      opp.distance += aiSpeed * 0.45 * dt;
+      opp.score += aiSpeed * (0.74 + (cfg.speedFactor - 0.9) * 0.55) * ai.skillJitter * dt * (playerState.baseMult || 1);
 
-    // Natural fat burn + occasional can eating & diet items
-    opp.fatness = Math.max(8, opp.fatness - 1.7 * dt);
-    ai.canTimer -= dt;
-    if (ai.canTimer <= 0) {
-      ai.canTimer = 5 + Math.random() * 5;
-      opp.fatness = Math.min(92, opp.fatness + 16);
-      opp.score += 150;
-    }
-    ai.dietTimer -= dt;
-    if (ai.dietTimer <= 0) {
-      ai.dietTimer = 9 + Math.random() * 6;
-      opp.fatness = Math.max(10, opp.fatness - 26);
-    }
+      opp.fatness = Math.max(8, opp.fatness - 1.8 * dt);
+      ai.canTimer -= dt;
+      if (ai.canTimer <= 0) {
+        ai.canTimer = 5 + Math.random() * 5.5;
+        opp.fatness = Math.min(94, opp.fatness + 16);
+        opp.score += 150;
+      }
+      ai.dietTimer -= dt;
+      if (ai.dietTimer <= 0) {
+        ai.dietTimer = 9 + Math.random() * 6;
+        opp.fatness = Math.max(10, opp.fatness - 25);
+      }
 
-    // Lane weaving & jumping/rolling visuals
-    ai.laneTimer -= dt;
-    if (ai.laneTimer <= 0) {
-      ai.laneTimer = 1.1 + Math.random() * 1.6;
-      ai.laneIdx = Math.floor(Math.random() * 3);
-    }
-    opp.x += (LANES[ai.laneIdx] - opp.x) * Math.min(1, dt * 10);
+      ai.laneTimer -= dt;
+      if (ai.laneTimer <= 0) {
+        ai.laneTimer = 1.0 + Math.random() * 1.7;
+        ai.laneIdx = Math.floor(Math.random() * 3);
+      }
+      opp.x += (LANES[ai.laneIdx] - opp.x) * Math.min(1, dt * 10);
 
-    ai.jumpTimer -= dt;
-    if (ai.jumpTimer <= 0 && opp.y <= 0.05) {
-      ai.jumpTimer = 2.0 + Math.random() * 2.5;
-      if (Math.random() < 0.68) {
-        ai.velY = 18.5;
-      } else {
-        ai.rollTimer = 0.65;
+      ai.jumpTimer -= dt;
+      if (ai.jumpTimer <= 0 && opp.y <= 0.05) {
+        ai.jumpTimer = 1.9 + Math.random() * 2.5;
+        if (Math.random() < 0.68) ai.velY = 18.5;
+        else ai.rollTimer = 0.65;
+      }
+      if (ai.rollTimer > 0) ai.rollTimer = Math.max(0, ai.rollTimer - dt);
+      opp.isRolling = ai.rollTimer > 0;
+
+      ai.velY += -54 * dt;
+      opp.y += ai.velY * dt;
+      if (opp.y <= 0) {
+        opp.y = 0;
+        ai.velY = 0;
+      }
+
+      ai.attackTimer -= dt;
+      if (ai.attackTimer <= 0) {
+        ai.attackTimer = cfg.attackInterval + Math.random() * 5.5;
+        const kind = Math.random() < 0.72 ? 'can' : 'soap';
+        this.routeAttackFrom(opp.id, opp.name, kind);
+      }
+
+      // Chance AI trips after 22s so Last-Cat-Standing climaxes happen naturally!
+      if (playerState.elapsed > 22 && Math.random() < cfg.mistakeChance * (1 + opp.fatness / 85) * (dt * 60)) {
+        opp.alive = false;
+        opp.koReason = opp.fatness >= 70 ? '吃太胖被洗澡哥抓走' : '撞上貨車出局';
+        anyKO = true;
       }
     }
-    if (ai.rollTimer > 0) ai.rollTimer = Math.max(0, ai.rollTimer - dt);
-    opp.isRolling = ai.rollTimer > 0;
 
-    ai.velY += -54 * dt;
-    opp.y += ai.velY * dt;
-    if (opp.y <= 0) {
-      opp.y = 0;
-      ai.velY = 0;
-    }
-
-    // Periodic battle attacks sent to player!
-    ai.attackTimer -= dt;
-    if (ai.attackTimer <= 0) {
-      ai.attackTimer = cfg.attackInterval + Math.random() * 4.5;
-      const kind = Math.random() < 0.72 ? 'can' : 'soap';
-      this.cb.onAttackReceived?.(kind, opp.name);
-    }
-
-    // Rare chance AI trips after 22s so survival wins feel possible & exciting!
-    if (playerState.elapsed > 22 && Math.random() < cfg.mistakeChance * (1 + opp.fatness / 90) * (dt * 60)) {
-      opp.alive = false;
-      opp.koReason = opp.fatness >= 70 ? '吃太胖被洗澡哥抓走了！' : '撞上宅急便貨車出局！';
-      this.cb.onOpponentKO?.(opp);
+    if (anyKO) {
+      this.checkLastCatStanding();
     }
   }
 
   disconnect() {
     this.mode = 'none';
     this.roomCode = null;
-    if (this.conn) {
-      try { this.conn.close(); } catch {}
-      this.conn = null;
+    this.aiControllers.clear();
+    this.players = [];
+    if (this.hostConn) {
+      try { this.hostConn.close(); } catch {}
+      this.hostConn = null;
     }
+    for (const c of this.guestConns.values()) {
+      try { c.close(); } catch {}
+    }
+    this.guestConns.clear();
     if (this.peer) {
       try { this.peer.destroy(); } catch {}
       this.peer = null;
