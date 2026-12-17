@@ -66,10 +66,16 @@
     </div>
 
     <footer class="menu-bottom">
-      <button id="btn-play" class="btn-primary-giant">
-        <span>▶ 開始衝刺！</span>
-        <small>鍵盤 WASD / 方向鍵 或 手指滑動</small>
-      </button>
+      <div class="menu-primary-row">
+        <button id="btn-play" class="btn-primary-giant">
+          <span>▶ 單人衝刺</span>
+          <small>鍵盤 WASD / 方向鍵 或 手指滑動</small>
+        </button>
+        <button id="btn-open-versus" class="btn-versus-giant">
+          <span>⚔️ 線上對戰</span>
+          <small id="menu-vs-sub">雙人連線 / AI 對決</small>
+        </button>
+      </div>
       <div class="menu-nav-row">
         <button id="btn-open-shop" class="btn-secondary">🛍️ 橘貓雜貨店</button>
         <button id="btn-open-missions" class="btn-secondary">🎯 任務倍率</button>
@@ -114,6 +120,23 @@
         <div class="chaser-bar-track">
           <div id="hud-chaser-fill" class="chaser-bar-fill" style="width: 40%;"></div>
         </div>
+      </div>
+    </div>
+
+    <!-- Top Center: Live Versus Battle HUD -->
+    <div id="versus-hud" class="versus-hud hidden">
+      <div class="vs-side vs-me">
+        <small id="vs-hud-my-name">我方</small>
+        <strong id="vs-hud-my-score">0</strong>
+      </div>
+      <div class="vs-center">
+        <span id="vs-hud-timer" class="vs-timer">75s</span>
+        <span id="vs-hud-lead" class="vs-lead">平手 0m</span>
+      </div>
+      <div class="vs-side vs-opp">
+        <small id="vs-hud-opp-name">對手</small>
+        <strong id="vs-hud-opp-score">0</strong>
+        <span id="vs-hud-opp-weight" class="vs-opp-kg">4.5 kg</span>
       </div>
     </div>
 
@@ -186,6 +209,7 @@
   <div id="gameover-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="遊戲結束">
     <div class="modal-card gameover-card">
       <div id="go-new-record" class="new-record-ribbon hidden">🎉 刷新歷史最高分！</div>
+      <div id="go-versus-banner" class="go-versus-banner hidden"></div>
       <h2 id="go-reason-title">被洗澡哥追上啦！</h2>
       <p id="go-reason-detail" class="modal-sub">罐頭吃太多跑不動了 🛁</p>
 
@@ -341,6 +365,76 @@
     </div>
   </div>
 
+  <!-- ================= VERSUS ONLINE MODAL ================= -->
+  <div id="versus-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="線上對戰大廳">
+    <div class="modal-card wide">
+      <div class="modal-header">
+        <div>
+          <h2>⚔️ 橘貓線上對戰大廳</h2>
+          <p class="modal-sub">同場 3D 競速、即時空投罐頭干擾對手！支援好友雙人 P2P 連線與 AI 急速配對。</p>
+        </div>
+        <button class="modal-close" data-close="versus-modal" aria-label="關閉">✕</button>
+      </div>
+
+      <div class="vs-profile-row">
+        <label for="vs-nickname">🐱 我的暱稱：</label>
+        <input id="vs-nickname" class="vs-input" type="text" maxlength="14" placeholder="輸入橘貓暱稱" />
+        <span class="vs-record-pill">🏆 勝場：<b id="vs-wins-count">0</b></span>
+      </div>
+
+      <div class="vs-rules-note">
+        ⚡ <b>對戰規則（75 秒決戰）</b>：同賽道 3D 競速！吃下 <b>🥫 罐頭</b> 或觸發 <b>🔥 狂熱</b> 會空投罐頭幫對手增重減速；撞飛障礙會丟出肥皂水；開 <b>📦 紙箱護盾</b> 可完美擋下對手干擾！
+      </div>
+
+      <div class="tab-bar">
+        <button class="vs-tab-btn active" data-vstab="ai">🤖 急速配對（AI 3D 對手）</button>
+        <button class="vs-tab-btn" data-vstab="p2p">🌐 好友雙人連線（P2P 房間）</button>
+      </div>
+
+      <!-- AI Instant Matchmaking Tab -->
+      <div id="vstab-ai" class="vs-tab-pane active">
+        <div id="ai-rivals-grid" class="ai-rivals-grid"></div>
+      </div>
+
+      <!-- P2P Friend Room Tab -->
+      <div id="vstab-p2p" class="vs-tab-pane">
+        <div class="p2p-grid">
+          <div class="p2p-box">
+            <h4>🏠 建立對戰房間（當房主）</h4>
+            <p>產生 4 位數房號與邀請連結，傳給朋友點開即可同場競速！</p>
+            <button id="btn-create-room" class="btn-primary">建立新房間</button>
+            <div id="vs-room-box" class="room-code-box hidden">
+              <span class="room-code-label">房間代碼</span>
+              <strong id="vs-room-code-display">----</strong>
+              <button id="btn-copy-invite" class="btn-buy" type="button">🔗 複製邀請連結</button>
+            </div>
+          </div>
+
+          <div class="p2p-box">
+            <h4>🔑 加入朋友的房間</h4>
+            <p>輸入朋友分享的 4 位數房號，立即連線開跑！</p>
+            <div class="join-row">
+              <input id="vs-join-input" class="vs-input code-input" type="text" maxlength="6" placeholder="例如 4829" inputmode="numeric" />
+              <button id="btn-join-room" class="btn-secondary">加入房間</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="vs-status-bar" class="vs-status-bar">尚未建立或加入房間</div>
+
+        <div id="vs-lobby-ready" class="vs-lobby-ready hidden">
+          <div class="vs-matchup">
+            <span id="vs-lobby-me">我方橘貓</span>
+            <strong>VS</strong>
+            <span id="vs-lobby-opp">對手橘貓</span>
+          </div>
+          <button id="btn-start-p2p" class="btn-primary">🚀 開始 75 秒線上對決！</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./vendor/peerjs.min.js"></script>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

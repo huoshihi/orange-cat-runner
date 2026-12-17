@@ -38,11 +38,36 @@ export class OrangeCatGame {
     this.cat.applySkin(this.save.data.equippedSkin);
     this.scene.add(this.cat.root);
 
+    // 3D Rival Cat for Online Versus / AI Battle!
+    this.rivalCat = new OrangeCatModel();
+    this.rivalHalo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.95, 0.06, 8, 24),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 })
+    );
+    this.rivalHalo.rotation.x = Math.PI / 2;
+    this.rivalHalo.position.y = 0.14;
+    this.rivalCat.root.add(this.rivalHalo);
+    this.rivalCat.root.visible = false;
+    this.scene.add(this.rivalCat.root);
+
     this.chaser = new GroomerChaserModel();
     this.scene.add(this.chaser.root);
 
     this.entities = new EntityManager(this.scene);
     this.particles = new ParticleSystem(this.scene);
+
+    // Versus mode state
+    this.mp = null;
+    this.versus = {
+      active: false,
+      mode: 'none',
+      timeLeft: 75,
+      opponentName: '',
+      opponentSkin: 'cool',
+      attacksSent: 0,
+      attacksReceived: 0,
+      lastConfig: null,
+    };
 
     // Ground shadow blob under the cat so jumping height is always crystal clear!
     this.shadowBlob = new THREE.Mesh(
@@ -89,7 +114,7 @@ export class OrangeCatGame {
   setupControls() {
     window.addEventListener('keydown', (e) => {
       if (this.state === 'GAMEOVER') {
-        if (e.code === 'Space' || e.code === 'Enter') {
+        if ((e.code === 'Space' || e.code === 'Enter') && !this.versus.active) {
           e.preventDefault();
           this.startGame();
         }
@@ -206,7 +231,7 @@ export class OrangeCatGame {
     this.speedBoostTimer = 0;
 
     // Chaser proximity: 0 (safe) -> 1 (caught by Groomer!)
-    this.chaserProximity = 0.52; // Dramatic start!
+    this.chaserProximity = 0.34; // Friendlier start!
     this.stumbleCooldown = 0;
 
     // Power-up timers & Fever meter
@@ -254,8 +279,16 @@ export class OrangeCatGame {
     this.particles.clear();
   }
 
+  setMultiplayer(mp) {
+    this.mp = mp;
+  }
+
   startGame() {
     this.audio.unlock();
+    this.versus.active = false;
+    this.versus.mode = 'none';
+    this.rivalCat.root.visible = false;
+    this.entities.setSeed(null);
     this.resetRunState();
     this.camera.position.set(0, 5.2, 8.6);
     this.camera.lookAt(0, 1.5, -10);
@@ -264,6 +297,110 @@ export class OrangeCatGame {
     this.audio.startBgm();
     this.emitPopup('快逃！別被抓去洗澡！', '#fde047');
     this.cb.onStateChange?.('PLAYING');
+  }
+
+  startVersusMatch(cfg) {
+    this.audio.unlock();
+    this.versus.active = true;
+    this.versus.mode = cfg.mode;
+    this.versus.timeLeft = cfg.duration || 75;
+    this.versus.opponentName = cfg.opponent?.name || '神秘橘貓';
+    this.versus.opponentSkin = cfg.opponent?.skin || 'cool';
+    this.versus.attacksSent = 0;
+    this.versus.attacksReceived = 0;
+    this.versus.lastConfig = cfg;
+
+    this.entities.setSeed(cfg.seed);
+    this.resetRunState();
+    this.rivalCat.applySkin(this.versus.opponentSkin);
+    this.rivalCat.fatness = 14;
+    this.rivalCat.visualFatness = 14;
+    this.rivalCat.root.position.set(LANES[2], 0, -2);
+    this.rivalCat.root.visible = true;
+
+    this.camera.position.set(0, 5.2, 8.6);
+    this.camera.lookAt(0, 1.5, -10);
+    this.state = 'PLAYING';
+    this.audio.playCountdown(true);
+    this.audio.startBgm();
+    this.emitPopup(`⚔️ 對戰開始！VS ${this.versus.opponentName}`, '#38bdf8');
+    this.cb.onStateChange?.('PLAYING');
+  }
+
+  receiveVersusAttack(kind, fromName) {
+    if (this.state !== 'PLAYING' || !this.versus.active) return;
+    this.versus.attacksReceived += 1;
+    // Shield or Fever blocks opponent attacks!
+    if (this.hasShield || this.timers.fever > 0 || this.timers.jetpack > 0 || this.timers.headstart > 0) {
+      this.audio.playPowerup();
+      this.emitPopup(`🛡️ 完美擋下 ${fromName} 的干擾！`, '#4ade80');
+      return;
+    }
+    this.audio.playAttackHit();
+    if (kind === 'can') {
+      this.fatness = Math.min(100, this.fatness + 14);
+      this.cat.triggerFatPop();
+      this.cb.onScreenFlash?.('rgba(249, 115, 22, 0.34)');
+      this.particles.burst(new THREE.Vector3(this.catX, this.catY + 1.1, 0), 0xf97316, 14, 7, true);
+      this.emitPopup(`😈 ${fromName} 空投罐頭給你！體重 +14%！`, '#fb923c');
+    } else {
+      this.slowDebuffTimer = Math.max(this.slowDebuffTimer, 1.8);
+      this.cb.onScreenFlash?.('rgba(56, 189, 248, 0.3)');
+      this.particles.burst(new THREE.Vector3(this.catX, this.catY + 0.5, 0), 0x7dd3fc, 14, 7, true);
+      this.emitPopup(`😈 ${fromName} 丟來肥皂水！打滑減速！`, '#7dd3fc');
+    }
+  }
+
+  handleOpponentKO(opp) {
+    if (this.state !== 'PLAYING' || !this.versus.active) return;
+    this.finishVersusMatch(true, `對手 ${opp.name} 出局了！`, opp.koReason || '對手撞上障礙，你贏得最終勝利！');
+  }
+
+  finishVersusMatch(won, reasonTitle, reasonDetail) {
+    this.state = 'GAMEOVER';
+    this.audio.stopBgm();
+    if (won) {
+      this.audio.playVictory();
+      this.cb.onScreenFlash?.('rgba(250, 204, 21, 0.36)');
+    } else {
+      this.audio.playCrash();
+      this.cameraShake = 0.5;
+      this.cb.onScreenFlash?.('rgba(239, 68, 68, 0.38)');
+    }
+
+    const opp = this.mp?.opponent || { name: this.versus.opponentName, score: 0, distance: 0 };
+    const bonusFish = won ? 120 : 40;
+    this.save.recordVersusResult(won, bonusFish);
+
+    const runStats = {
+      score: Math.floor(this.score),
+      distance: Math.floor(this.distance),
+      fish: this.runFish + bonusFish,
+      cans: this.runCans,
+      smashes: this.runSmashes,
+      nearMisses: this.runNearMisses,
+      fevers: this.runFevers,
+      mysteryBoxes: this.runMysteryBoxes,
+      dietItems: this.runDiet,
+      roofVisits: this.runRoofVisits,
+      grandmaSurvived: this.grandmaSurvived,
+      maxWeightKg: this.maxWeightKg,
+      finalTier: getFatnessTier(this.fatness),
+      reasonTitle,
+      reasonDetail,
+      versus: {
+        won,
+        mode: this.versus.mode,
+        bonusFish,
+        opponentName: opp.name,
+        opponentScore: Math.floor(opp.score || 0),
+        opponentDistance: Math.floor(opp.distance || 0),
+        attacksSent: this.versus.attacksSent,
+      },
+    };
+    const meta = this.save.recordRun({ ...runStats, fish: this.runFish });
+    this.cb.onGameOver?.(runStats, meta);
+    this.cb.onStateChange?.('GAMEOVER');
   }
 
   pauseGame() {
@@ -283,9 +420,13 @@ export class OrangeCatGame {
 
   returnToMenu() {
     this.state = 'MENU';
+    this.versus.active = false;
+    this.rivalCat.root.visible = false;
     this.audio.stopBgm();
     this.camera.fov = this.baseFov;
+    this.camera.rotation.set(0, 0, 0);
     this.camera.updateProjectionMatrix();
+    this.menuOrbitAngle = 0;
     this.resetRunState();
     this.cb.onStateChange?.('MENU');
   }
@@ -301,12 +442,15 @@ export class OrangeCatGame {
   }
 
   moveLane(dir) {
-    // If still halfway through a lane switch in the same direction, queue the second hop!
-    const distToTarget = Math.abs(this.catX - LANES[this.laneIdx]);
-    if (distToTarget > 1.05) {
+    // Opposite direction reverses IMMEDIATELY for ultra-snappy feel!
+    const targetX = LANES[this.laneIdx];
+    const movingDir = Math.sign(targetX - this.catX);
+    const distToTarget = Math.abs(this.catX - targetX);
+    if (distToTarget > 1.05 && movingDir === dir) {
       this.queuedLaneDir = dir;
       return;
     }
+    this.queuedLaneDir = 0;
     const next = Math.max(0, Math.min(2, this.laneIdx + dir));
     if (next === this.laneIdx) return;
 
@@ -343,11 +487,11 @@ export class OrangeCatGame {
 
   jump() {
     if (this.timers.jetpack > 0 || this.timers.headstart > 0) return;
-    if (this.catY <= this.groundY + 0.16 || this.coyoteTimer > 0) {
+    if (this.catY <= this.groundY + 0.18 || this.coyoteTimer > 0) {
       this.performJump();
     } else {
       // Generous jump input buffer so landing + jump feels ultra-crisp!
-      this.jumpBufferTimer = 0.16;
+      this.jumpBufferTimer = 0.22;
     }
   }
 
@@ -424,6 +568,11 @@ export class OrangeCatGame {
       this.particles.spawnShockwave(new THREE.Vector3(this.catX, this.catY, 0), 0xfde047, 6.2);
       this.particles.burst(new THREE.Vector3(this.catX, this.catY + 1.0, 0), 0xfde047, 24, 11, true);
       this.emitPopup('🔥 橘貓狂熱時間！3x 分數無敵衝刺！', '#fde047');
+      if (this.versus.active && this.mp) {
+        this.versus.attacksSent += 1;
+        this.mp.sendAttack('can');
+        this.audio.playAttackSend();
+      }
     }
   }
 
@@ -445,6 +594,11 @@ export class OrangeCatGame {
   }
 
   triggerGameOver(reasonTitle, reasonDetail) {
+    if (this.versus.active && this.mp) {
+      this.mp.sendKO(this.score, this.distance, reasonTitle);
+      this.finishVersusMatch(false, `對戰落敗：${reasonTitle}`, reasonDetail);
+      return;
+    }
     this.state = 'GAMEOVER';
     this.audio.stopBgm();
     this.audio.playCrash();
@@ -501,6 +655,26 @@ export class OrangeCatGame {
       }
       return;
     }
+    // Subway Surfers-style Mercy Stumble!
+    // Clipping a barrier/overhead/roomba while the Groomer is far behind gives a forgiving stumble instead of instant death!
+    const isNonSolidHit = obs.type === 'barrier' || obs.type === 'overhead' || obs.type === 'roomba';
+    if (isNonSolidHit && this.chaserProximity < 0.58 && this.stumbleCooldown <= 0) {
+      obs.smashed = true;
+      obs.smashVel = new THREE.Vector3((Math.random() - 0.5) * 12, 10, -18);
+      this.stumbleCooldown = 1.65;
+      this.cat.stumbleFlash = 1.45;
+      this.cameraShake = 0.25;
+      this.audio.playStumble();
+      this.chaserProximity = Math.min(0.82, this.chaserProximity + 0.42);
+      this.emitPopup('😵 絆倒了一下！洗澡哥追上來了！', '#fca5a5');
+      return;
+    }
+    if (this.stumbleCooldown > 0 && isNonSolidHit) {
+      // Brief grace period right after stumbling so you never get double-punished
+      obs.smashed = true;
+      obs.smashVel = new THREE.Vector3((Math.random() - 0.5) * 10, 9, -14);
+      return;
+    }
     this.triggerGameOver(reasonTitle, reasonDetail);
   }
 
@@ -515,6 +689,11 @@ export class OrangeCatGame {
     this.audio.playSmash();
     this.particles.burst(obs.mesh.position.clone().add(new THREE.Vector3(0, 0.8, 0)), 0xf97316, 16, 10, false);
     this.emitPopup(label, color);
+    if (this.versus.active && this.mp) {
+      this.versus.attacksSent += 1;
+      this.mp.sendAttack('soap');
+      this.audio.playAttackSend();
+    }
   }
 
   handleStumble(label) {
@@ -584,18 +763,17 @@ export class OrangeCatGame {
     this.currentSpeed += (targetSpeed - this.currentSpeed) * Math.min(1, dt * 6.5);
     this.audio.setBgmTempo(this.currentSpeed / 22);
 
-    // 4. Chaser Proximity: Gets closer if you are very fat/slow, retreats when nimble or boosting!
+    // 4. Chaser Proximity: Gentler curve — creeps closer when very fat, retreats smoothly when slim!
     if (this.timers.jetpack > 0 || this.timers.headstart > 0 || this.timers.catnip > 0 || this.timers.fever > 0 || this.speedBoostTimer > 0) {
-      this.chaserProximity = Math.max(0, this.chaserProximity - dt * 0.38);
+      this.chaserProximity = Math.max(0, this.chaserProximity - dt * 0.42);
     } else if (this.fatness >= 95) {
-      // Megachonk warning! Bath-time Groomer steadily closes in!
-      this.chaserProximity += dt * 0.14;
+      this.chaserProximity += dt * 0.09;
     } else if (this.fatness >= 70) {
-      this.chaserProximity += dt * 0.055;
+      this.chaserProximity += dt * 0.032;
     } else if (this.slowDebuffTimer > 0) {
-      this.chaserProximity += dt * 0.16;
+      this.chaserProximity += dt * 0.11;
     } else {
-      this.chaserProximity = Math.max(0, this.chaserProximity - dt * 0.085);
+      this.chaserProximity = Math.max(0, this.chaserProximity - dt * 0.11);
     }
 
     if (this.chaserProximity >= 1.0) {
@@ -613,10 +791,11 @@ export class OrangeCatGame {
       this.cb.onZoneChange?.(newZone);
     }
 
-    // 6. Horizontal lane movement (snappy spring lerp + queued rapid double-lane switch!)
+    // 6. Horizontal lane movement (snappy spring lerp + clean snap + queued rapid double-lane switch!)
     const targetX = LANES[this.laneIdx];
     const prevX = this.catX;
     this.catX += (targetX - this.catX) * Math.min(1, dt * PHYSICS.laneSwitchSpeed);
+    if (Math.abs(this.catX - targetX) < 0.02) this.catX = targetX;
     if (this.queuedLaneDir !== 0 && Math.abs(this.catX - targetX) < 0.72) {
       const qDir = this.queuedLaneDir;
       this.queuedLaneDir = 0;
@@ -667,7 +846,7 @@ export class OrangeCatGame {
     this.wasOnRoof = onRoofNow;
     this.groundY = supportY;
 
-    // 8. Vertical physics (Jetpack flight vs Gravity + Coyote + Buffer + Fast-Drop Belly Slam!)
+    // 8. Vertical physics (Jetpack flight vs Gravity with Apex Hang Time + Coyote + Buffer + Belly Slam!)
     if (this.timers.jetpack > 0 || this.timers.headstart > 0) {
       this.catY += (PHYSICS.jetpackHeight - this.catY) * Math.min(1, dt * 6);
       this.velY = 0;
@@ -675,7 +854,9 @@ export class OrangeCatGame {
       this.isFastDropping = false;
     } else {
       const wasGrounded = this.catY <= this.groundY + 0.08;
-      this.velY += PHYSICS.gravity * dt;
+      // Subtle apex hang time near jump peak makes clearing barriers & landing on vans feel buttery smooth!
+      const gravScale = !this.isFastDropping && Math.abs(this.velY) < 4.8 ? 0.62 : 1.0;
+      this.velY += PHYSICS.gravity * gravScale * dt;
       this.catY += this.velY * dt;
 
       if (this.catY <= this.groundY) {
@@ -689,7 +870,7 @@ export class OrangeCatGame {
               this.cameraShake = 0.22;
               // Chonk Belly Slam clears low obstacles directly in front!
               for (const o of this.entities.obstacles) {
-                if (!o.smashed && (o.type === 'barrier' || o.type === 'roomba') && Math.abs(o.mesh.position.x - this.catX) < 1.6 && o.mesh.position.z < 1.5 && o.mesh.position.z > -7.5) {
+                if (!o.smashed && (o.type === 'barrier' || o.type === 'roomba') && Math.abs(o.mesh.position.x - this.catX) < 1.8 && o.mesh.position.z < 1.8 && o.mesh.position.z > -8.5) {
                   this.smashObstacle(o, '💥 泰山壓頂震飛！+140', '#fb923c', 140);
                 }
               }
@@ -699,7 +880,7 @@ export class OrangeCatGame {
         this.isFastDropping = false;
         this.catY = this.groundY;
         this.velY = 0;
-        this.coyoteTimer = 0.12;
+        this.coyoteTimer = 0.18;
         if (this.jumpBufferTimer > 0) {
           this.performJump();
         }
@@ -718,21 +899,21 @@ export class OrangeCatGame {
       this.timers.magnet > 0
     );
 
-    // 10. Check Item Collisions
-    const catHitRadius = 1.05 + (this.fatness / 100) * 0.25;
+    // 10. Check Item Collisions (generous pickup radius for silky-smooth feel!)
+    const catHitRadius = 1.22 + (this.fatness / 100) * 0.25;
     for (const it of this.entities.items) {
       if (it.collected) continue;
       const dx = Math.abs(this.catX - it.mesh.position.x);
       const dy = Math.abs(this.catY + 0.8 - it.mesh.position.y);
       const dzItem = Math.abs(0 - it.mesh.position.z);
-      if (dx < catHitRadius && dy < 1.25 && dzItem < 1.25) {
+      if (dx < catHitRadius && dy < 1.38 && dzItem < 1.38) {
         this.collectItem(it);
       }
     }
 
-    // 11. Check Obstacle Collisions (skip while flying on Jetpack!)
-    if (this.timers.jetpack <= 0) {
-      const catHeight = this.rollTimer > 0 ? 0.82 : 1.48;
+    // 11. Check Obstacle Collisions (generous player-favoring hitboxes! skip while flying!)
+    if (this.timers.jetpack <= 0 && this.timers.headstart <= 0) {
+      const catHeight = this.rollTimer > 0 ? 0.76 : 1.42;
       const catBottom = this.catY;
       const catTop = this.catY + catHeight;
 
@@ -742,14 +923,14 @@ export class OrangeCatGame {
         const dzObs = Math.abs(0 - o.mesh.position.z);
 
         // Skip if player is running safely on top of this van
-        if (o.isRoofable && catBottom >= o.height - 0.55) continue;
+        if (o.isRoofable && catBottom >= o.height - 0.65) continue;
 
         // Skip if player is climbing this van's ramp from the front
-        if (o.hasRamp && o.mesh.position.z < -o.halfD + 0.8 && catBottom > 0.25) continue;
+        if (o.hasRamp && o.mesh.position.z < -o.halfD + 0.9 && catBottom > 0.2) continue;
 
-        if (dx < o.halfW + 0.35 && dzObs < o.halfD + 0.48) {
-          // Check vertical overlap
-          if (catTop > o.minY + 0.12 && catBottom < o.height - 0.14) {
+        if (dx < o.halfW + 0.18 && dzObs < o.halfD + 0.3) {
+          // Generous vertical clearance so close jumps & rolls always feel fair!
+          if (catTop > o.minY + 0.24 && catBottom < o.height - 0.25) {
             // Puddle: non-fatal soap slow!
             if (o.type === 'puddle') {
               if (!o.hitPuddle) {
@@ -858,6 +1039,64 @@ export class OrangeCatGame {
     this.camera.position.y += (camTargetY - this.camera.position.y) * Math.min(1, dt * 7) + shakeY;
     this.camera.position.z += (camTargetZ - this.camera.position.z) * Math.min(1, dt * 6);
     this.camera.lookAt(this.catX * 0.45, this.catY + 1.5, -10);
+    // Subtle cinematic banking tilt into lane turns!
+    this.camera.rotation.z = this.laneTilt * 0.08;
+
+    // 13.5 Versus Mode: Live Opponent Sync, 3D Rival Cat Rendering, & Match Countdown!
+    let versusHud = null;
+    if (this.versus.active && this.mp) {
+      this.versus.timeLeft = Math.max(0, this.versus.timeLeft - dt);
+      this.mp.sendMyState(dt, {
+        x: this.catX,
+        y: this.catY,
+        distance: this.distance,
+        score: this.score,
+        fatness: this.fatness,
+        isRolling: this.rollTimer > 0,
+        isFlying: this.timers.jetpack > 0 || this.timers.headstart > 0,
+        baseSpeed: this.baseSpeed,
+        baseMult: this.save.data.multiplierLevel || 1,
+        elapsed: this.elapsed,
+      });
+
+      const opp = this.mp.opponent;
+      const relZ = (this.distance - opp.distance) * 1.9; // Negative = ahead of player!
+      this.rivalCat.root.visible = opp.alive && relZ > -52 && relZ < 14;
+      if (this.rivalCat.root.visible) {
+        this.rivalCat.root.position.x += (opp.x - this.rivalCat.root.position.x) * Math.min(1, dt * 12);
+        this.rivalCat.root.position.y += (opp.y - this.rivalCat.root.position.y) * Math.min(1, dt * 12);
+        this.rivalCat.root.position.z += (relZ - this.rivalCat.root.position.z) * Math.min(1, dt * 8);
+        this.rivalCat.fatness = opp.fatness;
+        this.rivalCat.isRolling = !!opp.isRolling;
+        this.rivalCat.isFlying = !!opp.isFlying;
+        this.rivalCat.isGrounded = opp.y <= 0.1;
+        this.rivalCat.update(dt, this.currentSpeed, 0, 'PLAYING');
+        this.rivalHalo.rotation.z += dt * 4;
+      }
+
+      versusHud = {
+        timeLeft: Math.ceil(this.versus.timeLeft),
+        myName: this.save.getPlayerName(),
+        oppName: opp.name,
+        oppScore: Math.floor(opp.score),
+        oppDist: Math.floor(opp.distance),
+        oppWeightKg: fatnessToKg(opp.fatness),
+        leadMeters: Math.round(this.distance - opp.distance),
+      };
+
+      // Time up -> Higher score wins!
+      if (this.versus.timeLeft <= 0) {
+        const won = Math.floor(this.score) >= Math.floor(opp.score);
+        this.finishVersusMatch(
+          won,
+          won ? '🏆 75秒對決獲勝！' : '😿 75秒對決惜敗！',
+          won
+            ? `你以 ${Math.floor(this.score).toLocaleString()} 分擊敗 ${opp.name} (${Math.floor(opp.score).toLocaleString()} 分)！`
+            : `${opp.name} 以 ${Math.floor(opp.score).toLocaleString()} 分略勝一籌，再來一局復仇！`
+        );
+        return;
+      }
+    }
 
     // 14. Push HUD update
     const isBoosting = this.timers.fever > 0 || this.timers.catnip > 0 || this.timers.headstart > 0 || this.timers.jetpack > 0 || this.speedBoostTimer > 0;
@@ -879,6 +1118,7 @@ export class OrangeCatGame {
       headstartCharges: this.save.data.headstartCharges || 0,
       canHeadstart: this.headstartWindow > 0 && (this.save.data.headstartCharges || 0) > 0 && this.timers.headstart <= 0,
       isBoosting,
+      versus: versusHud,
     });
   }
 
@@ -903,7 +1143,7 @@ export class OrangeCatGame {
       this.score += pts;
       this.addFever(9);
       const prevTier = getFatnessTier(this.fatness).id;
-      this.fatness = Math.min(100, this.fatness + 22);
+      this.fatness = Math.min(100, this.fatness + 18);
       const nextTier = getFatnessTier(this.fatness);
       this.cat.triggerFatPop();
       this.audio.playCanEat(this.fatness);
@@ -913,11 +1153,17 @@ export class OrangeCatGame {
       } else {
         this.emitPopup(`🥫 罐罐真香！體重 UP +${pts}`, '#fde047');
       }
+      if (this.versus.active && this.mp) {
+        this.versus.attacksSent += 1;
+        this.mp.sendAttack('can');
+        this.audio.playAttackSend();
+        this.emitPopup('😈 空投罐頭攻擊對手！', '#c084fc');
+      }
     } else if (it.type === 'churu') {
       const pts = 90 * mult;
       this.score += pts;
       this.addFever(6);
-      this.fatness = Math.min(100, this.fatness + 12);
+      this.fatness = Math.min(100, this.fatness + 10);
       this.cat.triggerFatPop();
       this.audio.playCanEat(this.fatness);
       this.particles.burst(pos, 0xf472b6, 12, 7, true);

@@ -4,6 +4,7 @@ import { SKINS, UPGRADES, ITEM_GUIDE, PHYSICS, getRunRank } from './config.js';
 import { SaveManager } from './storage.js';
 import { AudioManager } from './audio.js';
 import { OrangeCatGame } from './game.js';
+import { MultiplayerManager, AI_RIVALS } from './multiplayer.js';
 
 const save = new SaveManager();
 const audio = new AudioManager(save.data.muted, save.data.bgmEnabled);
@@ -23,6 +24,8 @@ const gameoverModal = document.getElementById('gameover-modal');
 const shopModal = document.getElementById('shop-modal');
 const missionsModal = document.getElementById('missions-modal');
 const guideModal = document.getElementById('guide-modal');
+const versusModal = document.getElementById('versus-modal');
+const versusHud = document.getElementById('versus-hud');
 
 const el = (id) => document.getElementById(id);
 
@@ -72,6 +75,8 @@ function refreshMenuStats() {
   el('btn-touchpad').classList.toggle('off', !save.data.showTouchPad);
   el('touch-pad').classList.toggle('hidden', !save.data.showTouchPad);
   el('hud-controls-hint').classList.toggle('hidden', !!save.data.showTouchPad);
+  const wins = save.data.versusWins || 0;
+  el('menu-vs-sub').textContent = wins > 0 ? `已奪 ${wins} 勝・雙人 / AI` : '雙人連線 / AI 對決';
 }
 
 // --- Render HUD ---
@@ -161,11 +166,50 @@ function updateHud(h) {
   el('btn-reserve-shield').disabled = h.boxCharges <= 0 || h.hasShield || h.timers.jetpack > 0;
   el('hud-headstart-charges').textContent = h.headstartCharges;
   el('btn-headstart').classList.toggle('hidden', !h.canHeadstart);
+
+  // Live Versus HUD
+  if (h.versus) {
+    versusHud.classList.remove('hidden');
+    el('vs-hud-my-name').textContent = h.versus.myName;
+    el('vs-hud-my-score').textContent = h.score.toLocaleString();
+    el('vs-hud-opp-name').textContent = h.versus.oppName;
+    el('vs-hud-opp-score').textContent = h.versus.oppScore.toLocaleString();
+    el('vs-hud-opp-weight').textContent = `${h.versus.oppWeightKg} kg`;
+    el('vs-hud-timer').textContent = `${h.versus.timeLeft}s`;
+    const leadEl = el('vs-hud-lead');
+    const lm = h.versus.leadMeters;
+    leadEl.classList.remove('ahead', 'behind');
+    if (lm > 0) {
+      leadEl.textContent = `領先 +${lm}m`;
+      leadEl.classList.add('ahead');
+    } else if (lm < 0) {
+      leadEl.textContent = `落後 ${lm}m`;
+      leadEl.classList.add('behind');
+    } else {
+      leadEl.textContent = '並駕齊驅';
+    }
+  } else {
+    versusHud.classList.add('hidden');
+  }
 }
 
 // --- Render Game Over ---
 function renderGameOver(stats, meta) {
   speedLines.classList.remove('active');
+  versusHud.classList.add('hidden');
+  const vsBanner = el('go-versus-banner');
+  const restartBtn = el('btn-go-restart');
+  if (stats.versus) {
+    const v = stats.versus;
+    vsBanner.className = `go-versus-banner ${v.won ? 'win' : 'lose'}`;
+    vsBanner.textContent = v.won
+      ? `🏆 對戰勝利！擊敗 ${v.opponentName} (${v.opponentScore.toLocaleString()}分) ・ 獎勵 +${v.bonusFish} 🐟`
+      : `⚔️ 對戰結束！對手 ${v.opponentName} (${v.opponentScore.toLocaleString()}分) ・ 參與獎 +${v.bonusFish} 🐟`;
+    restartBtn.textContent = '⚔️ 再戰一局';
+  } else {
+    vsBanner.className = 'go-versus-banner hidden';
+    restartBtn.textContent = '▶ 再跑一局 (Space)';
+  }
   const rank = getRunRank(stats);
   el('go-rank-grade').textContent = rank.grade;
   el('go-rank-grade').style.background = rank.color;
@@ -350,7 +394,7 @@ function renderGuide() {
   }
 }
 
-// --- Instantiate 3D Game ---
+// --- Instantiate 3D Game & Online Multiplayer ---
 const game = new OrangeCatGame(canvas, audio, save, {
   onHudUpdate: updateHud,
   onPopup: showPopup,
@@ -362,10 +406,93 @@ const game = new OrangeCatGame(canvas, audio, save, {
     hudOverlay.classList.toggle('hidden', state !== 'PLAYING');
     pauseModal.classList.toggle('hidden', state !== 'PAUSED');
     gameoverModal.classList.toggle('hidden', state !== 'GAMEOVER');
-    if (state !== 'PLAYING') speedLines.classList.remove('active');
+    if (state !== 'PLAYING') {
+      speedLines.classList.remove('active');
+      versusHud.classList.add('hidden');
+    }
     if (state === 'MENU') refreshMenuStats();
   },
 });
+
+let lastVersusRivalId = 'normal';
+const mp = new MultiplayerManager({
+  onStatus: (type, text, code) => {
+    const bar = el('vs-status-bar');
+    bar.textContent = text;
+    bar.className = `vs-status-bar${type === 'connected' ? ' ok' : type === 'error' ? ' err' : ''}`;
+    if (code && mp.isHost) {
+      el('vs-room-code-display').textContent = code;
+      el('vs-room-box').classList.remove('hidden');
+    }
+  },
+  onConnected: (opp, isHost) => {
+    el('vs-lobby-me').textContent = `🐱 ${save.getPlayerName()}`;
+    el('vs-lobby-opp').textContent = `🐱 ${opp.name}`;
+    el('vs-lobby-ready').classList.remove('hidden');
+    const startBtn = el('btn-start-p2p');
+    startBtn.disabled = !isHost;
+    startBtn.textContent = isHost ? '🚀 開始 75 秒線上對決！' : '⏳ 等待房主按下開始...';
+    audio.playBuySuccess();
+  },
+  onMatchStart: (cfg) => {
+    versusModal.classList.add('hidden');
+    gameoverModal.classList.add('hidden');
+    game.startVersusMatch(cfg);
+  },
+  onAttackReceived: (kind, fromName) => {
+    game.receiveVersusAttack(kind, fromName);
+  },
+  onOpponentKO: (opp) => {
+    game.handleOpponentKO(opp);
+  },
+  onDisconnect: (msg) => {
+    el('vs-lobby-ready').classList.add('hidden');
+    const bar = el('vs-status-bar');
+    bar.textContent = msg;
+    bar.className = 'vs-status-bar err';
+    if (game.state === 'PLAYING' && game.versus.active && game.versus.mode === 'p2p') {
+      game.finishVersusMatch(true, '對手斷線離場！', '對方中途退出對戰，由你獲得勝利！');
+    }
+  },
+});
+game.setMultiplayer(mp);
+
+function renderVersusModal() {
+  el('vs-nickname').value = save.getPlayerName();
+  el('vs-wins-count').textContent = save.data.versusWins || 0;
+  mp.setMyProfile(save.getPlayerName(), save.data.equippedSkin);
+
+  const grid = el('ai-rivals-grid');
+  grid.textContent = '';
+  for (const r of AI_RIVALS) {
+    const skin = SKINS.find((s) => s.id === r.skin) || SKINS[0];
+    const card = document.createElement('div');
+    card.className = 'ai-rival-card';
+
+    const top = document.createElement('div');
+    const icon = document.createElement('div');
+    icon.className = 'skin-icon';
+    icon.textContent = skin.icon;
+    const badge = document.createElement('span');
+    badge.className = 'ai-rival-badge';
+    badge.textContent = `${r.badge} ・ 勝場獎勵 +${r.reward} 🐟`;
+    const h4 = document.createElement('h4');
+    h4.textContent = r.name;
+    top.append(icon, badge, h4);
+
+    const btn = document.createElement('button');
+    btn.className = 'btn-primary';
+    btn.textContent = '⚔️ 立即開戰！';
+    btn.addEventListener('click', () => {
+      audio.playUiClick();
+      lastVersusRivalId = r.id;
+      mp.setMyProfile(save.getPlayerName(), save.data.equippedSkin);
+      mp.startAIMatch(r.id);
+    });
+    card.append(top, btn);
+    grid.appendChild(card);
+  }
+}
 
 // --- Button Event Wiring ---
 el('btn-play').addEventListener('click', () => {
@@ -395,7 +522,67 @@ el('btn-pause-menu').addEventListener('click', () => {
 
 el('btn-go-restart').addEventListener('click', () => {
   audio.playUiClick();
+  if (game.versus.active) {
+    if (game.versus.mode === 'ai') {
+      mp.startAIMatch(lastVersusRivalId);
+    } else if (game.versus.mode === 'p2p') {
+      mp.startP2PMatch();
+    }
+    return;
+  }
   game.startGame();
+});
+
+el('btn-open-versus').addEventListener('click', () => {
+  audio.playUiClick();
+  renderVersusModal();
+  versusModal.classList.remove('hidden');
+});
+
+el('vs-nickname').addEventListener('input', (e) => {
+  save.setPlayerName(e.target.value);
+  mp.setMyProfile(save.getPlayerName(), save.data.equippedSkin);
+});
+
+el('btn-create-room').addEventListener('click', () => {
+  audio.playUiClick();
+  mp.setMyProfile(save.getPlayerName(), save.data.equippedSkin);
+  mp.createRoom();
+});
+
+el('btn-join-room').addEventListener('click', () => {
+  audio.playUiClick();
+  mp.setMyProfile(save.getPlayerName(), save.data.equippedSkin);
+  mp.joinRoom(el('vs-join-input').value);
+});
+
+el('btn-copy-invite').addEventListener('click', async () => {
+  const code = mp.roomCode;
+  if (!code) return;
+  const url = `${location.origin}${location.pathname}?room=${code}`;
+  try {
+    await navigator.clipboard.writeText(url);
+    el('btn-copy-invite').textContent = '✅ 已複製連結！';
+    setTimeout(() => { el('btn-copy-invite').textContent = '🔗 複製邀請連結'; }, 2000);
+  } catch {
+    el('vs-status-bar').textContent = `邀請連結：${url}`;
+  }
+  audio.playUiClick();
+});
+
+el('btn-start-p2p').addEventListener('click', () => {
+  audio.playUiClick();
+  mp.startP2PMatch();
+});
+
+document.querySelectorAll('.vs-tab-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    audio.playUiClick();
+    document.querySelectorAll('.vs-tab-btn').forEach((b) => b.classList.remove('active'));
+    document.querySelectorAll('.vs-tab-pane').forEach((p) => p.classList.remove('active'));
+    btn.classList.add('active');
+    el(`vstab-${btn.dataset.vstab}`).classList.add('active');
+  });
 });
 
 el('btn-go-shop').addEventListener('click', () => {
@@ -499,7 +686,7 @@ document.querySelectorAll('.modal-close').forEach((btn) => {
   });
 });
 
-[shopModal, missionsModal, guideModal].forEach((m) => {
+[shopModal, missionsModal, guideModal, versusModal].forEach((m) => {
   m.addEventListener('click', (e) => {
     if (e.target === m) {
       audio.playUiClick();
@@ -519,6 +706,14 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
   });
 });
 
-// Initial render
+// Initial render + check ?room=XXXX invite link!
 refreshMenuStats();
 renderGuide();
+const urlRoom = new URLSearchParams(location.search).get('room');
+if (urlRoom) {
+  renderVersusModal();
+  versusModal.classList.remove('hidden');
+  document.querySelectorAll('.vs-tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.vstab === 'p2p'));
+  document.querySelectorAll('.vs-tab-pane').forEach((p) => p.classList.toggle('active', p.id === 'vstab-p2p'));
+  el('vs-join-input').value = urlRoom;
+}

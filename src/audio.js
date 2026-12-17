@@ -217,6 +217,31 @@ export class AudioManager {
     this.tone(480, 0.35, 'triangle', 0.11, 1440, 0.06);
   }
 
+  playCountdown(go = false) {
+    if (go) {
+      this.tone(880, 0.22, 'triangle', 0.16, 1175);
+      this.tone(1175, 0.25, 'sine', 0.12, 1318, 0.06);
+    } else {
+      this.tone(523, 0.12, 'triangle', 0.12);
+    }
+  }
+
+  playAttackSend() {
+    this.tone(440, 0.09, 'triangle', 0.11, 880);
+    this.tone(880, 0.1, 'sine', 0.09, 1180, 0.05);
+  }
+
+  playAttackHit() {
+    this.tone(320, 0.15, 'sawtooth', 0.13, 140);
+    this.tone(180, 0.22, 'sine', 0.14, 90, 0.08);
+  }
+
+  playVictory() {
+    [523, 659, 784, 1046, 784, 1046].forEach((f, i) => {
+      this.tone(f, 0.16, 'triangle', 0.14, f * 1.03, i * 0.09);
+    });
+  }
+
   startBgm() {
     if (this.muted || !this.bgmEnabled || this.isPlayingBgm) return;
     this.unlock();

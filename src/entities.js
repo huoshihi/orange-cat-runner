@@ -74,7 +74,13 @@ function createOverheadMesh() {
   const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.22, 0.38), MAT.rampStripe);
   stripe.position.set(0, 1.72, 0);
 
-  g.add(postL, postR, board, accent, stripe);
+  // Clear downward chevron arrow (▼) facing player so "ROLL!" is readable from afar!
+  const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.44, 3), MAT.rampStripe);
+  arrow.position.set(0, 2.34, 0.22);
+  arrow.rotation.z = Math.PI;
+  arrow.rotation.y = Math.PI / 6;
+
+  g.add(postL, postR, board, accent, stripe, arrow);
   return g;
 }
 
@@ -138,12 +144,19 @@ function createVanMesh(withRamp = false) {
     rampBoard.receiveShadow = true;
     g.add(rampBoard);
 
-    // Side rails on ramp
+    // Side rails + bright yellow step markers on ramp so climbable ramps pop visually!
     for (const sx of [-0.95, 0.95]) {
       const rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.3, hyp), MAT.barrierYellow);
       rail.position.set(sx, vanH / 2 + 0.16, vanLen / 2 + rampLen / 2);
       rail.rotation.x = rampSlope;
       g.add(rail);
+    }
+    for (let s = 0; s < 3; s++) {
+      const t = 0.22 + s * 0.28;
+      const step = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.08, 0.24), MAT.barrierYellow);
+      step.position.set(0, t * vanH + 0.09, vanLen / 2 + (1 - t) * rampLen);
+      step.rotation.x = rampSlope;
+      g.add(step);
     }
   }
 
@@ -166,7 +179,14 @@ function createRoombaMesh() {
   const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.1, 0.1), MAT.gold);
   eyeR.position.set(0.34, 0.32, 0.94);
   eyeR.rotation.z = 0.25;
-  g.add(base, topRing, led, eyeL, eyeR);
+  // Glowing red danger halo on road so incoming Roombas are super readable!
+  const dangerRing = new THREE.Mesh(
+    new THREE.RingGeometry(1.06, 1.24, 20),
+    new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.65, side: THREE.DoubleSide })
+  );
+  dangerRing.rotation.x = -Math.PI / 2;
+  dangerRing.position.y = 0.04;
+  g.add(base, topRing, led, eyeL, eyeR, dangerRing);
   return g;
 }
 
@@ -335,13 +355,33 @@ function createMysteryBoxMesh() {
   return g;
 }
 
+function createMulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 export class EntityManager {
   constructor(scene) {
     this.scene = scene;
     this.obstacles = [];
     this.items = [];
-    this.nextPatternZ = -34;
+    this.nextPatternZ = -42;
     this.skyTrailTimer = 0;
+    this.rng = Math.random;
+  }
+
+  setSeed(seed) {
+    this.rng = seed ? createMulberry32(seed) : Math.random;
+  }
+
+  rand() {
+    return this.rng();
   }
 
   reset() {
@@ -349,8 +389,10 @@ export class EntityManager {
     for (const it of this.items) this.scene.remove(it.mesh);
     this.obstacles = [];
     this.items = [];
-    this.nextPatternZ = -32;
+    this.nextPatternZ = -42; // Friendly warm-up runway before first obstacles!
     this.skyTrailTimer = 0;
+    // Welcoming opening fishbone trail in center lane!
+    this.spawnFishLine(1, -12, 6, 2.5, 0.95, 0);
   }
 
   spawnObstacle(type, laneIdx, zPos) {
@@ -389,10 +431,10 @@ export class EntityManager {
       isRoofable = true;
     } else if (type === 'roomba') {
       mesh = createRoombaMesh();
-      halfW = 0.88;
-      halfD = 0.88;
+      halfW = 0.85;
+      halfD = 0.85;
       height = 0.72;
-      speedZ = 10.5; // Moves toward the player!
+      speedZ = 7.2; // Readable, fun oncoming speed!
     } else if (type === 'puddle') {
       mesh = createPuddleMesh();
       halfW = 0.95;
@@ -460,29 +502,34 @@ export class EntityManager {
   }
 
   pickRandomPowerup(fatness) {
-    // Be helpful: if the player is very chonky, slightly increase odds of diet items!
-    const r = Math.random();
-    if (r < 0.12) return 'mystery';
-    if (fatness >= 58) {
-      if (r < 0.40) return 'catnip';
-      if (r < 0.66) return 'feather';
-      if (r < 0.78) return 'magnet';
-      if (r < 0.88) return 'shield';
+    // Be helpful: if the player is getting chonky, boost odds of diet items!
+    const r = this.rand();
+    if (r < 0.13) return 'mystery';
+    if (fatness >= 48) {
+      if (r < 0.44) return 'catnip';
+      if (r < 0.70) return 'feather';
+      if (r < 0.80) return 'magnet';
+      if (r < 0.89) return 'shield';
       if (r < 0.95) return 'spring';
       return 'jetpack';
     }
     if (r < 0.28) return 'catnip';
-    if (r < 0.45) return 'feather';
-    if (r < 0.62) return 'magnet';
-    if (r < 0.77) return 'shield';
+    if (r < 0.46) return 'feather';
+    if (r < 0.63) return 'magnet';
+    if (r < 0.78) return 'shield';
     if (r < 0.90) return 'spring';
     return 'jetpack';
   }
 
   spawnPattern(zStart, difficulty, fatness) {
-    const patternType = Math.floor(Math.random() * 7);
+    // Friendlier warm-up patterns for the first ~200m so players get into a fun flow!
+    const easyPool = [0, 1, 2, 5];
+    const patternType =
+      difficulty < 0.15
+        ? easyPool[Math.floor(this.rand() * easyPool.length)]
+        : Math.floor(this.rand() * 7);
     const lanes = [0, 1, 2];
-    const shuffle = () => [...lanes].sort(() => Math.random() - 0.5);
+    const shuffle = () => [...lanes].sort(() => this.rand() - 0.5);
     const [L0, L1, L2] = shuffle();
 
     if (patternType === 0) {
@@ -580,10 +627,10 @@ export class EntityManager {
     const moveZ = speed * dt;
     this.nextPatternZ += moveZ;
 
-    // Spawn new road patterns far ahead
-    while (this.nextPatternZ > -108) {
+    // Spawn new road patterns far ahead with comfortable breathing room!
+    while (this.nextPatternZ > -112) {
       const patternLen = this.spawnPattern(this.nextPatternZ, difficulty, fatness);
-      this.nextPatternZ -= patternLen + Math.max(2, 5.5 - difficulty * 2.5);
+      this.nextPatternZ -= patternLen + Math.max(4.5, 9.5 - difficulty * 4.2);
     }
 
     // Spawn sky-fishbone trails during Balloon Jetpack flight!
@@ -635,18 +682,24 @@ export class EntityManager {
       it.mesh.rotation.y += dt * (it.type === 'fish' ? 3.4 : 2.6);
       it.mesh.position.y = it.baseY + Math.sin(timeNow + it.phase) * 0.14;
 
-      // Magnet pulls ONLY fishbones (so player won't accidentally get force-fed fattening cans!)
-      if (hasMagnet && it.type === 'fish') {
+      // Magnet pulls ALL fishbones across 3 lanes; plus built-in gentle micro-magnetism for silky pickups!
+      if (it.type === 'fish') {
         const dx = catPos.x - it.mesh.position.x;
         const dy = catPos.y + 0.8 - it.mesh.position.y;
         const dz = catPos.z - it.mesh.position.z;
         const distSq = dx * dx + dy * dy + dz * dz;
-        if (distSq < 190 && it.mesh.position.z < 5) {
-          const pull = Math.min(1, dt * 13);
+        if (hasMagnet && distSq < 210 && it.mesh.position.z < 5) {
+          const pull = Math.min(1, dt * 15);
           it.mesh.position.x += dx * pull;
           it.baseY += dy * pull;
           it.mesh.position.y = it.baseY;
-          it.mesh.position.z += dz * pull * 0.7;
+          it.mesh.position.z += dz * pull * 0.75;
+        } else if (distSq < 6.2 && Math.abs(dx) < 1.55) {
+          // Subtle natural magnetic snap so collecting coin trails feels effortless!
+          const pull = Math.min(1, dt * 14);
+          it.mesh.position.x += dx * pull;
+          it.baseY += dy * pull;
+          it.mesh.position.y = it.baseY;
         }
       }
 

@@ -15,6 +15,9 @@ const DEFAULT_SAVE = {
   totalSmashes: 0,
   totalNearMisses: 0,
   totalFevers: 0,
+  versusWins: 0,
+  versusGames: 0,
+  playerName: '',
   ownedSkins: ['classic'],
   equippedSkin: 'classic',
   upgrades: {
@@ -135,6 +138,29 @@ export class SaveManager {
 
   grantBoxCharge(count = 1) {
     this.data.boxCharges = (this.data.boxCharges || 0) + count;
+    this.save();
+  }
+
+  getPlayerName() {
+    if (!this.data.playerName) {
+      this.data.playerName = `橘貓#${Math.floor(100 + Math.random() * 899)}`;
+      this.save();
+    }
+    return this.data.playerName;
+  }
+
+  setPlayerName(name) {
+    const clean = String(name || '').trim().slice(0, 14);
+    if (clean) {
+      this.data.playerName = clean;
+      this.save();
+    }
+  }
+
+  recordVersusResult(won, bonusFish) {
+    this.data.versusGames = (this.data.versusGames || 0) + 1;
+    if (won) this.data.versusWins = (this.data.versusWins || 0) + 1;
+    this.data.fishbones += bonusFish;
     this.save();
   }
 
